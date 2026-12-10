@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const host = '127.0.0.1';
 const port = 43170;
@@ -18,40 +19,71 @@ const maxSketchBytes = 128 * 1024;
 let busy = false;
 
 class ApiError extends Error {
-  constructor(status, message, log = '') {
+  constructor(status, message, log = '', retryable = false) {
     super(message);
     this.status = status;
     this.log = log;
+    this.retryable = retryable;
   }
 }
 
 function arduino(args, operation, timeout = 120_000) {
   return new Promise((resolve, reject) => {
     const windows = process.platform === 'win32';
-    let timedOut = false;
+    let cleanup;
     let timer;
-    const child = execFile(cli, args, { timeout: windows ? 0 : timeout, maxBuffer: 512 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    const child = execFile(cli, args, { timeout: windows ? 0 : timeout, maxBuffer: 512 * 1024, windowsHide: true }, async (error, stdout, stderr) => {
       clearTimeout(timer);
       const log = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n').slice(-24_000);
       if (!error) return resolve({ stdout, log });
       if (error.code === 'ENOENT') return reject(new ApiError(503, 'Arduino CLI was not found. Install it or pass its path when starting the helper.'));
-      if (timedOut || error.killed) return reject(new ApiError(422, operation + ' timed out.', log));
-      if (operation === 'Upload' && /access is denied|access denied|resource busy/i.test(log)) {
-        return reject(new ApiError(422, 'The serial port is busy or inaccessible. Disconnect Live USB and close any other serial monitors, then try again.', log));
+      if (cleanup || error.killed) {
+        const stopped = await cleanup;
+        const message = operation === 'Upload'
+          ? 'The Uno programmer timed out. Reconnect the USB cable before trying again.'
+          : operation + ' timed out.';
+        return reject(new ApiError(422, message, log, operation === 'Upload' && stopped === true));
       }
-      reject(new ApiError(422, operation + ' failed.', log));
+      if (operation === 'Upload' && /access is denied|access denied|resource busy/i.test(log)) {
+        return reject(new ApiError(422, 'The serial port is busy or inaccessible. Disconnect Live USB and close any other serial monitors, then try again.', log, true));
+      }
+      const missedBootloader = operation === 'Upload' && /not in sync|programmer is not responding/i.test(log);
+      reject(new ApiError(422, missedBootloader ? 'The Uno bootloader did not respond. Reconnect the USB cable and try again.' : operation + ' failed.', log, missedBootloader));
     });
     if (windows && child.pid) {
       timer = setTimeout(() => {
-        timedOut = true;
         // Arduino CLI starts its own programmer. Stop both before the programmer can orphan its port handle.
         const taskkill = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-        execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, error => {
-          if (error && child.exitCode === null && child.signalCode === null) child.kill();
+        cleanup = new Promise(done => {
+          execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { timeout: 5_000, windowsHide: true }, error => {
+            if (error && child.exitCode === null && child.signalCode === null) child.kill();
+            done(!error);
+          });
         });
       }, timeout);
     }
   });
+}
+
+async function uploadSketch(args) {
+  const attempt = () => arduino(args, 'Upload', 35_000);
+  try {
+    const uploaded = await attempt();
+    return { log: uploaded.log, retried: false };
+  } catch (first) {
+    if (!(first instanceof ApiError) || !first.retryable) throw first;
+    console.warn('Arduino upload interrupted. Retrying once after the port settles.');
+    await delay(900);
+    const firstLog = ['First attempt: ' + first.message, first.log].filter(Boolean).join('\n');
+    try {
+      const uploaded = await attempt();
+      return { log: [firstLog, 'Retry succeeded.', uploaded.log].filter(Boolean).join('\n'), retried: true };
+    } catch (second) {
+      if (!(second instanceof ApiError)) throw second;
+      const log = [firstLog, 'Second attempt: ' + second.message, second.log].filter(Boolean).join('\n');
+      throw new ApiError(second.status, second.message, log);
+    }
+  }
 }
 
 function json(response, status, body) {
@@ -112,9 +144,10 @@ async function firmware(request, upload) {
     await writeFile(join(sketch, 'Vibrawisk.ino'), input.source, 'utf8');
     const compiled = await arduino(['compile', '--fqbn', board, '--output-dir', output, sketch], 'Compilation');
     if (!upload) return { message: 'Sketch compiled for Arduino Uno.', log: compiled.log };
-    const uploaded = await arduino(['upload', '--verify', '--fqbn', board, '--port', input.port, '--input-dir', output, sketch], 'Upload', 45_000);
+    const uploaded = await uploadSketch(['upload', '--verify', '--fqbn', board, '--port', input.port, '--input-dir', output, sketch]);
     return {
-      message: 'Sketch uploaded. The Uno runs it after reset.',
+      message: 'Sketch uploaded and verified. The Uno runs it after reset.',
+      retried: uploaded.retried,
       log: [compiled.log, uploaded.log].filter(Boolean).join('\n'),
     };
   } finally {

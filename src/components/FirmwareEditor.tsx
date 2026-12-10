@@ -15,6 +15,7 @@ interface HelperResponse {
   message?: string;
   log?: string;
   ports?: Port[];
+  retried?: boolean;
 }
 
 function savedSketch() {
@@ -36,7 +37,7 @@ async function callHelper(path: string, token: string, body?: { source: string; 
     cache: 'no-store',
     redirect: 'error',
     targetAddressSpace: 'loopback',
-    signal: AbortSignal.timeout(body ? 180_000 : 18_000),
+    signal: AbortSignal.timeout(path === '/api/upload' ? 235_000 : body ? 135_000 : 20_000),
   };
   const response = await fetch(helperUrl + path, options);
   const data: HelperResponse = await response.json();
@@ -91,12 +92,13 @@ export function FirmwareEditor({ beforeUpload, monitoring }: { beforeUpload: () 
       const data = await callHelper(action === 'pair' ? '/api/ports' : '/api/' + action, token.trim(),
         action === 'pair' ? undefined : { source, ...(action === 'upload' ? { port } : {}) });
       if (action === 'pair' || data.code === 401) {
-        setPorts(data.ok ? data.ports ?? [] : null);
-        setPort(previous => data.ports?.find(item => item.address === previous)?.address ?? '');
+        const found = data.ok ? data.ports ?? [] : null;
+        setPorts(found);
+        setPort(previous => found?.find(item => item.address === previous)?.address ?? (found?.length === 1 ? found[0].address : ''));
       }
       setResult({
         message: data.ok && action === 'upload'
-          ? 'Sketch uploaded. Close this panel and select Connect device to resume monitoring.'
+          ? (data.retried ? 'Sketch uploaded after one retry.' : 'Sketch uploaded.') + ' Close this panel and select Connect device to resume monitoring.'
           : data.message ?? (data.ports?.length ? 'Helper connected. Choose the Uno’s port.' : 'Helper connected. Plug in the Uno and refresh ports.'),
         error: !data.ok,
         log: data.log,
