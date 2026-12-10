@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { CombinedStatus, DetectionStatus, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
 import { FirmwareEditor } from './components/FirmwareEditor';
+import { VerdictPanel } from './components/VerdictPanel';
 import { SignalChart, windows, type FrozenPlot, type WindowSize } from './components/SignalChart';
 import { DEMO_INTERVAL, demoPacket } from './lib/demo';
 import { duration } from './lib/format';
@@ -168,7 +169,7 @@ export default function App() {
           <strong>VIBRAWISK</strong>
         </a>
         <nav className="main-nav" aria-label="Dashboard">
-          <a href="#overview">Overview</a><a href="#sensors">Sensors</a><a href="#recording">Recording</a>
+          <a href="#verdict">Verdict</a><a href="#signal-details">Signals &amp; recording</a>
         </nav>
         <div className="masthead-actions">
           <button className="icon-button" type="button" aria-expanded={help} aria-controls="connection-help" aria-label="Connection help" title="Connection help" onClick={() => setHelp(!help)}><CircleHelp size={19} /></button>
@@ -185,7 +186,7 @@ export default function App() {
     </header>
       <main id="monitor" className="main-content">
         <header className="page-intro">
-          <div><h1>Vibration monitor</h1><p>Live readings from the VIBRAWISK piezo sensors</p></div>
+          <div><h1>Vibration monitor</h1><p>Dual-piezo classification</p></div>
           <div className="page-actions">
             <div className="segmented source-control" role="group" aria-label="Data source">
               <button type="button" aria-pressed={!demo} onClick={() => { if (demo) stopDemo(); }}><RadioTower size={16} /> Live USB</button>
@@ -215,7 +216,10 @@ export default function App() {
             <span><Timer size={16} /><span>Session</span> <strong>{sessionDuration}</strong></span></div>
         </div>
 
-        <section id="overview" className="panel combined-panel" aria-labelledby="combined-heading">
+        <VerdictPanel session={session} now={now} />
+        <details id="signal-details" className="signal-details">
+          <summary>Signal charts and recording</summary>
+          <section id="overview" className="panel combined-panel" aria-labelledby="combined-heading">
           <header className="panel-heading combined-heading">
             <div><h2 id="combined-heading">Combined signal</h2><p>Mean across reporting sensors</p></div>
             <div className="chart-controls" role="group" aria-label="All charts">
@@ -258,6 +262,7 @@ export default function App() {
           <ExperimentPanel session={session} now={now} onChange={refresh} />
           <EventHistory session={session} now={now} />
         </div>
+        </details>
       </main>
   </div>;
 }

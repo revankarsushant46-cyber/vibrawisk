@@ -1,7 +1,9 @@
 import { MAX_RECORDED_READINGS, type Experiment } from './experiment';
+import type { ActiveClass } from './classification';
 import { combineReadings, type SensorPacket, type SensorReading, type SensorView, type Source } from './sensor';
 
 const STALE_MS = 3000;
+const CALIBRATION_MS = 12_000;
 const HISTORY_LIMIT = 2400;
 const EVENT_LIMIT = 120;
 const RATE_WINDOW_MS = 4000;
@@ -16,6 +18,7 @@ export interface DisturbanceEvent {
   rmsAtPeak: number;
   partial: boolean;
   interrupted: boolean;
+  firmwareClass?: ActiveClass;
 }
 
 export class SensorChannel {
@@ -66,7 +69,10 @@ export class SensorChannel {
 
   private trackDisturbance(reading: SensorReading) {
     if (!reading.detected) {
-      if (this.activeEvent) this.activeEvent.end = reading.timestamp;
+      if (this.activeEvent) {
+        this.activeEvent.end = reading.timestamp;
+        if (reading.lastClassification) this.activeEvent.firmwareClass = reading.lastClassification;
+      }
       this.activeEvent = null;
     } else if (!this.activeEvent) {
       if (this.priorDetection === false) this.eventTotal++;
@@ -81,6 +87,7 @@ export class SensorChannel {
       this.activeEvent.maximumPeak = reading.peak;
       this.activeEvent.rmsAtPeak = reading.rms;
     }
+    if (this.activeEvent && reading.classification) this.activeEvent.firmwareClass = reading.classification;
     this.priorDetection = reading.detected;
   }
 }
@@ -141,7 +148,8 @@ export class SensorSession {
 
   checkSignal(now: number) {
     const last = this.channels[1].latest?.timestamp ?? this.start ?? now;
-    if ((this.status === 'receiving' || this.status === 'calibrating') && now - last >= STALE_MS) {
+    const timeout = this.status === 'calibrating' ? CALIBRATION_MS : STALE_MS;
+    if ((this.status === 'receiving' || this.status === 'calibrating') && now - last >= timeout) {
       this.status = 'stale';
       this.channels[1].interruptEvent();
       this.channels[2].interruptEvent();

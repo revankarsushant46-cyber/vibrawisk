@@ -1,3 +1,5 @@
+import { parseClass, type ClassCode } from './classification';
+
 export interface SensorReading {
   timestamp: number;
   peak: number;
@@ -5,6 +7,8 @@ export interface SensorReading {
   smoothRMS: number;
   intensity: number;
   detected: boolean;
+  classification?: ClassCode;
+  lastClassification?: ClassCode;
 }
 
 export type Source = 'serial' | 'demo';
@@ -39,7 +43,7 @@ function channelPattern(suffix: '' | '1' | '2') {
 }
 
 const singleFormat = new RegExp('^' + channelPattern('') + '$');
-const dualFormat = new RegExp('^' + channelPattern('1') + '\\s+' + channelPattern('2') + '$');
+const dualFormat = new RegExp('^' + channelPattern('1') + '\\s+' + channelPattern('2') + '(?=\\s|$)');
 
 function parseFields(fields: string[], timestamp: number): SensorReading | null {
   if (!fields.every(field => decimal.test(field))) return null;
@@ -57,7 +61,25 @@ export function parsePacket(line: string, timestamp = Date.now()): SensorPacket 
   if (dual) {
     const first = parseFields(dual.slice(1, 6), timestamp);
     const second = parseFields(dual.slice(6), timestamp);
-    return first && second ? [first, second] : null;
+    if (!first || !second) return null;
+    const tail = text.slice(dual[0].length).trim();
+    if (!tail) return [first, second];
+
+    const seen = new Set(metrics.flatMap(metric => [metric, metric + '1', metric + '2']));
+    for (const field of tail.split(/\s+/)) {
+      const match = /^([A-Za-z]\w*):([^:\s]+)$/.exec(field);
+      if (!match || seen.has(match[1])) return null;
+      const [, key, value] = match;
+      seen.add(key);
+      if (key === 'Class1' || key === 'Class2' || key === 'LastClass1' || key === 'LastClass2') {
+        const code = parseClass(value);
+        if (code === undefined) continue;
+        const reading = key.endsWith('1') ? first : second;
+        if (key.startsWith('Last')) reading.lastClassification = code;
+        else reading.classification = code;
+      }
+    }
+    return [first, second];
   }
 
   const single = singleFormat.exec(text);

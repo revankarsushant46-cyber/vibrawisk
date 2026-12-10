@@ -243,6 +243,23 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 }
 
 .page-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.verdict-panel { overflow: hidden; scroll-margin-top: 12px; }
+.verdict-main { padding: clamp(24px, 5vw, 64px) 16px; text-align: center; background: var(--inset); }
+.verdict-kicker { color: var(--muted); font-size: .9rem; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; }
+.verdict-main h2 { margin: 6px auto 12px; max-width: 24ch; color: var(--accent); font-size: clamp(2.5rem, 7.5vw, 6rem); line-height: .94; font-weight: 900; letter-spacing: -.045em; text-transform: uppercase; overflow-wrap: anywhere; }
+.verdict-panel[data-code="1"] h2 { color: var(--chart-smooth); }
+.verdict-panel[data-code="3"] h2 { color: var(--amber); }
+.verdict-panel[data-code="0"] h2 { color: var(--text); }
+.verdict-note { color: var(--muted); font-size: 1rem; font-weight: 620; }
+.verdict-channels { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border); }
+.verdict-channel { min-width: 0; padding: 14px clamp(12px, 3vw, 30px); }
+.verdict-channel + .verdict-channel { border-left: 1px solid var(--border); }
+.verdict-channel p, .verdict-channel small { color: var(--muted); }
+.verdict-channel p { font-weight: 700; }
+.verdict-channel p span { margin-left: 4px; font-size: .85rem; }
+.verdict-channel strong { display: block; font-weight: 800; line-height: 1.1; font-size: clamp(1.4rem, 3vw, 2.6rem); }
+.signal-details { margin-top: 16px; scroll-margin-top: 12px; }
+.signal-details > summary { cursor: pointer; margin-bottom: 12px; color: var(--muted); font-weight: 650; }
 .firmware-open { min-height: 42px; }
 .firmware-dialog {
   width: min(940px, calc(100% - 30px)); max-height: calc(100dvh - 30px); margin: auto;

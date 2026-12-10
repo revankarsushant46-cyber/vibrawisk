@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   ChevronDown, Circle, Download, FlaskConical, History, Square,
 } from 'lucide-react';
-import { classifyDisturbance } from '../lib/classification';
 import { downloadExperiment, experimentPresets } from '../lib/experiment';
 import { clockTime, duration } from '../lib/format';
 import type { SensorSession } from '../lib/session';
@@ -31,11 +30,9 @@ export function SensorMetrics({ reading, label }: { reading: SensorReading | nul
 
 export function CombinedStatus({ session }: { session: SensorSession }) {
   const reading = session.liveReading('combined');
-  const classification = classifyDisturbance(session.combined.history);
   return <div className="sensor-foot combined-foot">
     <span className="combined-detection"><DetectionStatus reading={reading} /> Either sensor can trigger detection</span>
     <span>Combined events <strong>{session.combined.eventTotal}</strong></span>
-    <span>Classifier <strong>{classification.status === 'uncalibrated' ? 'Uncalibrated' : classification.label}</strong></span>
   </div>;
 }
 

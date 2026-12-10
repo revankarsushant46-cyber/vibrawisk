@@ -37,6 +37,13 @@ describe('dual sensor packets', () => {
     expect(parsePacket(both + '\r', 1234)).toEqual([parseReading(active, 1234), parseReading(idle, 1234)]);
   });
 
+  it('reads V4 classification fields alongside telemetry', () => {
+    const packet = parsePacket(both + '\tClass1:2\tRawPeak1:56.25\tLastClass1:1\tClass2:0\tLastClass2:3\tFusion:2\tTime:4821');
+    expect(packet?.[0]).toMatchObject({ classification: 2, lastClassification: 1, detected: true });
+    expect(packet?.[1]).toMatchObject({ classification: 0, lastClassification: 3, detected: false });
+    expect(parsePacket(both + '\tClass1:5')?.[0].classification).toBeUndefined();
+  });
+
   it('rejects a missing or invalid second channel as a single invalid packet', () => {
     expect(parsePacket(both.replace('\tDetection2:0', ''))).toBeNull();
     expect(parsePacket(both.replace('Detection2:0', 'Detection2:1'))).toBeNull();
