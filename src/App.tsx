@@ -4,6 +4,7 @@ import {
   RadioTower, RotateCcw, Sun, Timer, TriangleAlert, Usb, X,
 } from 'lucide-react';
 import { CombinedStatus, DetectionStatus, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
+import { FirmwareEditor } from './components/FirmwareEditor';
 import { SignalChart, windows, type FrozenPlot, type WindowSize } from './components/SignalChart';
 import { DEMO_INTERVAL, demoPacket } from './lib/demo';
 import { duration } from './lib/format';
@@ -107,10 +108,10 @@ export default function App() {
     }
   }
 
-  function disconnect() {
+  async function disconnect() {
     session.status = 'disconnecting';
     refresh();
-    void serial.disconnect();
+    await serial.disconnect();
   }
 
   function toggleTheme() {
@@ -185,9 +186,15 @@ export default function App() {
       <main id="monitor" className="main-content">
         <header className="page-intro">
           <div><h1>Vibration monitor</h1><p>Live readings from the VIBRAWISK piezo sensors</p></div>
-          <div className="segmented source-control" role="group" aria-label="Data source">
-            <button type="button" aria-pressed={!demo} onClick={() => { if (demo) stopDemo(); }}><RadioTower size={16} /> Live USB</button>
-            <button type="button" aria-pressed={demo} disabled={!demo && status !== 'disconnected'} onClick={startDemo}><FlaskConical size={16} /> Demo</button>
+          <div className="page-actions">
+            <div className="segmented source-control" role="group" aria-label="Data source">
+              <button type="button" aria-pressed={!demo} onClick={() => { if (demo) stopDemo(); }}><RadioTower size={16} /> Live USB</button>
+              <button type="button" aria-pressed={demo} disabled={!demo && status !== 'disconnected'} onClick={startDemo}><FlaskConical size={16} /> Demo</button>
+            </div>
+            <FirmwareEditor monitoring={serialOpen} beforeUpload={async () => {
+              if (demo) stopDemo();
+              if (serialOpen) await disconnect();
+            }} />
           </div>
         </header>
 

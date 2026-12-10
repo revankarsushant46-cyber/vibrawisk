@@ -40,6 +40,17 @@ The example uses `\t` to represent tab characters. Sensor 1 maps to A0 and Senso
 - A recording holds up to 200,000 sensor readings, about 2 hours 47 minutes at 10 packets per second with two sensors. Export the current capture before starting a new one or reloading the page. The application keeps captures in browser memory.
 - Classification is shown as **Uncalibrated**. `src/lib/classification.ts` defines the interface for a future classifier. The sensor definition, parser, session, charts, and cards are reusable when adding inputs.
 
+## Edit and run firmware
+
+Open **Firmware** in VIBRAWISK using desktop Chrome or Edge. The editor loads a two-piezo starter sketch for the Uno and remembers your draft in your browser. You can paste changes or use **Open .ino**. This workflow supports a single Arduino Uno AVR sketch and libraries already installed with your local Arduino CLI.
+
+1. Install Node.js 22.12 or later and Arduino CLI. Run `arduino-cli core update-index` and `arduino-cli core install arduino:avr`. [Arduino CLI installation](https://arduino.github.io/arduino-cli/latest/installation/)
+2. Download the helper from the Firmware panel, or use `public/firmware-helper.mjs` in this checkout. Run `node firmware-helper.mjs` in its folder. If the CLI is outside PATH, pass the full executable path as the next argument.
+3. Open the local pairing page from the Firmware panel. Copy the code into VIBRAWISK and select **Pair helper**. Allow loopback access in the browser if prompted. The helper listens on `127.0.0.1:43170` and accepts paired requests from the published dashboard and the default Vite address. [Chrome Local Network Access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)
+4. Use **Compile** to check the sketch, or select the Uno’s USB serial port and press **Upload & run**. If you have another serial monitor open, close it first. VIBRAWISK releases its own serial connection before uploading. Once the Uno has restarted, close the editor and select **Connect device** to view its output.
+
+The dashboard sends the sketch only to the helper on your own computer. The helper compiles it locally and writes to the board only when you choose **Upload & run**. Keep the existing serial packet format and 115200 baud if you want the measurements to appear in VIBRAWISK.
+
 ## Verify
 
 ```sh
