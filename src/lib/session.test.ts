@@ -69,4 +69,31 @@ describe('SensorSession', () => {
     expect(session.channels[2].events[0]).toMatchObject({ start: 300, end: 500, rmsAtPeak: 40 });
     expect(session.rate(600)).toBe(10);
   });
+
+  it('averages each metric and keeps an overlapping disturbance active until both channels are idle', () => {
+    const session = new SensorSession();
+    session.begin('serial', 0);
+    session.receive([sample(100, false), sample(100, false)]);
+    session.receive([sample(200, true, 80), sample(200, false, 20)]);
+    expect(session.liveReading('combined')).toEqual({
+      timestamp: 200, peak: 50, rms: 25, smoothRMS: 12.5, intensity: 20, detected: true,
+    });
+    session.receive([sample(300, true), sample(300, true)]);
+    session.receive([sample(400, false), sample(400, true)]);
+    expect(session.liveReading('combined')?.detected).toBe(true);
+    session.receive([sample(500, false), sample(500, false)]);
+    expect(session.combined.eventTotal).toBe(1);
+    expect(session.combined.events[0]).toMatchObject({ start: 200, end: 500, maximumPeak: 50 });
+  });
+
+  it('uses the available reading in single-sensor firmware and hides stale live means', () => {
+    const session = new SensorSession();
+    session.begin('serial', 0);
+    const reading = sample(100, false, 22);
+    session.receive([reading]);
+    expect(session.liveReading('combined')).toEqual(reading);
+    expect(session.liveReading(2)).toBeNull();
+    session.checkSignal(3100);
+    expect(session.liveReading('combined')).toBeNull();
+  });
 });

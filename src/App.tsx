@@ -1,12 +1,13 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import {
-  Activity, CircleHelp, Cpu, FlaskConical, History, MonitorDot, RadioTower, Timer, TriangleAlert, Usb, X,
+  Activity, CircleHelp, Cpu, FlaskConical, Layers2, Maximize, Moon, Pause, Play,
+  RadioTower, RotateCcw, Sun, Timer, TriangleAlert, Usb, X,
 } from 'lucide-react';
-import { ChannelPicker, DisturbancePanel, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
-import { SignalChart } from './components/SignalChart';
+import { DetectionStatus, DisturbancePanel, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
+import { SignalChart, windows, type FrozenPlot, type WindowSize } from './components/SignalChart';
 import { DEMO_INTERVAL, demoPacket } from './lib/demo';
 import { duration } from './lib/format';
-import { whisker, type SensorId } from './lib/sensor';
+import { sensors, whisker, type SensorView } from './lib/sensor';
 import { ArduinoSerial, serialError } from './lib/serial';
 import { SensorSession, type SignalStatus } from './lib/session';
 
@@ -15,23 +16,30 @@ const statusLabels: Record<SignalStatus, string> = {
   receiving: 'Receiving data', stale: 'Stale data', disconnecting: 'Disconnecting', demo: 'Simulated data',
 };
 
-const navItems = [
-  { id: 'monitor', label: 'Live monitor', icon: MonitorDot },
-  { id: 'events', label: 'Event history', icon: History },
-  { id: 'recording', label: 'Recording', icon: FlaskConical },
-] as const;
+type Theme = 'light' | 'dark';
+
+function initialTheme(): Theme {
+  try {
+    const preference = localStorage.getItem('vibrawisk-theme');
+    if (preference === 'dark' || preference === 'light') return preference;
+  } catch {
+    // The device's appearance preference also works without storage.
+  }
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
 
 function Status({ status }: { status: SignalStatus }) {
-  return <span className={`status-pill status-${status}`} role="status"><i />{statusLabels[status]}</span>;
+  return <span className={`tag status-${status}`} role="status"><i className="status-dot" />{statusLabels[status]}</span>;
 }
 
 export default function App() {
   const [session] = useState(() => new SensorSession());
   const [serial] = useState(() => new ArduinoSerial());
   const [, refresh] = useReducer((version: number) => version + 1, 0);
-  const [chartKey, bumpChart] = useReducer((version: number) => version + 1, 0);
-  const [sensorId, setSensorId] = useState<SensorId>(1);
-  const [section, setSection] = useState('monitor');
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [seconds, setSeconds] = useState<WindowSize>(30);
+  const [autoscale, setAutoscale] = useState(true);
+  const [frozen, setFrozen] = useState<Record<SensorView, FrozenPlot> | null>(null);
   const [help, setHelp] = useState(false);
   const demoTimer = useRef<number | null>(null);
 
@@ -40,7 +48,7 @@ export default function App() {
     demoTimer.current = null;
     session.close(Date.now());
     session.reset('serial');
-    bumpChart();
+    setFrozen(null);
     refresh();
   }
 
@@ -56,7 +64,7 @@ export default function App() {
       const time = Date.now();
       session.receive(demoPacket(time, time - beginning));
     }, DEMO_INTERVAL);
-    bumpChart();
+    setFrozen(null);
     refresh();
   }
 
@@ -84,7 +92,7 @@ export default function App() {
       await serial.connect(whisker.baudRate, {
         onOpen: () => {
           session.begin('serial', Date.now());
-          bumpChart();
+          setFrozen(null);
           refresh();
         },
         onPacket: packet => session.receive(packet),
@@ -105,54 +113,85 @@ export default function App() {
     void serial.disconnect();
   }
 
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try {
+      localStorage.setItem('vibrawisk-theme', next);
+    } catch {
+      // The theme still changes when browser storage is unavailable.
+    }
+  }
+
+  function togglePause() {
+    if (frozen) {
+      setFrozen(null);
+      return;
+    }
+    const end = session.combined.latest?.timestamp ?? Date.now();
+    setFrozen({
+      combined: { end, readings: [...session.combined.history] },
+      1: { end, readings: [...session.channels[1].history] },
+      2: { end, readings: [...session.channels[2].history] },
+    });
+  }
+
+  function clearCharts() {
+    session.combined.clearChart();
+    session.channels[1].clearChart();
+    session.channels[2].clearChart();
+    if (frozen) {
+      const empty = { end: frozen.combined.end, readings: [] };
+      setFrozen({ combined: empty, 1: empty, 2: empty });
+    }
+    refresh();
+  }
+
   const now = Date.now();
   const { status } = session;
   const demo = status === 'demo';
-  const available = demo || status === 'receiving';
   const serialOpen = status === 'receiving' || status === 'calibrating' || status === 'stale' || status === 'disconnecting';
-  const channel = session.channels[sensorId];
-  const reading = session.liveReading(sensorId);
+  const combined = session.liveReading('combined');
+  const reporting = sensors.filter(({ id }) => session.liveReading(id)).length;
+  const hasHistory = (frozen?.combined.readings ?? session.combined.history).length > 0;
+  const plotOptions = (view: SensorView) => ({ seconds, autoscale, frozen: frozen?.[view] ?? null });
   const rate = session.rate(now);
   const sessionDuration = session.start === null ? '—' : duration((session.end ?? now) - session.start);
 
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <a className="brand" href="#monitor" onClick={() => setSection('monitor')} aria-label="VIBRAWISK live monitor">
-        <span className="brand-symbol"><Activity size={26} strokeWidth={2.2} /></span>
-        <span className="brand-copy"><strong>VIBRA<span>WISK</span></strong><small>Whisker sensing</small></span>
-      </a>
-      <nav className="sidebar-nav" aria-label="Workspace">
-        <span className="nav-caption">WORKSPACE</span>
-        {navItems.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={section === id ? 'location' : undefined}
-          onClick={() => setSection(id)}><Icon size={19} /><span>{label}</span></a>)}
-      </nav>
-      <div className="sidebar-footer">
-        <button className="setup-toggle" type="button" aria-expanded={help} onClick={() => setHelp(!help)}><CircleHelp size={18} /> Connection help</button>
-        <div className="device-card">
-          <span className="device-card-icon"><Cpu size={19} /></span>
-          <div><strong>{whisker.name}</strong><small>USB serial · 115200 baud</small></div>
+  return <div className="app-shell" data-theme={theme}>
+    <a className="skip-link" href="#monitor">Skip to dashboard</a>
+    <header className="masthead">
+      <div className="masthead-inner">
+        <a className="brand" href="#monitor" aria-label="VIBRAWISK dashboard">
+          <span className="brand-symbol"><Activity size={23} /></span>
+          <strong>VIBRAWISK</strong>
+        </a>
+        <nav className="main-nav" aria-label="Dashboard">
+          <a href="#overview">Overview</a><a href="#sensors">Sensors</a><a href="#events">Events</a>
+        </nav>
+        <div className="masthead-actions">
+          <button className="icon-button" type="button" aria-expanded={help} aria-controls="connection-help" aria-label="Connection help" title="Connection help" onClick={() => setHelp(!help)}><CircleHelp size={19} /></button>
+          <button className="button theme-button" type="button" onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+          <button className="button connect-button" type="button" disabled={status === 'connecting' || status === 'disconnecting'}
+            onClick={serialOpen ? disconnect : connect}>
+            <Usb size={18} />{serialOpen ? status === 'disconnecting' ? 'Disconnecting…' : 'Disconnect' : status === 'connecting' ? 'Connecting…' : 'Connect device'}
+          </button>
         </div>
       </div>
-    </aside>
-
-    <div className="workspace">
-      <header className="topbar">
-        <div className="topbar-device"><RadioTower size={17} /><span>Sensor link</span><Status status={status} /></div>
-        <button className="button connect-button" type="button" disabled={status === 'connecting' || status === 'disconnecting'}
-          onClick={serialOpen ? disconnect : connect}>
-          <Usb size={18} />{serialOpen ? status === 'disconnecting' ? 'Disconnecting…' : 'Disconnect' : status === 'connecting' ? 'Connecting…' : 'Connect device'}
-        </button>
-      </header>
+    </header>
       <main id="monitor" className="main-content">
         <header className="page-intro">
-          <div><h1>Live monitor</h1><p>Biomimetic Whisker Sensing System</p></div>
-          <div className="segmented source-control" aria-label="Data source">
+          <div><h1>Vibration monitor</h1><p>Live readings from the VIBRAWISK piezo sensors</p></div>
+          <div className="segmented source-control" role="group" aria-label="Data source">
             <button type="button" aria-pressed={!demo} onClick={() => { if (demo) stopDemo(); }}><RadioTower size={16} /> Live USB</button>
             <button type="button" aria-pressed={demo} disabled={!demo && status !== 'disconnected'} onClick={startDemo}><FlaskConical size={16} /> Demo</button>
           </div>
         </header>
 
-        {help && <aside className="message-banner help-banner" aria-label="Connection help">
+        {help && <aside id="connection-help" className="message-banner help-banner" aria-label="Connection help">
           <CircleHelp size={18} /><p>Open the dashboard directly in desktop Chrome or Edge. Plug the sensor into this computer, close other apps using its serial port, then choose that port under Connect device. Measurements and CSV recordings stay in this browser.</p>
           <button className="icon-button" type="button" aria-label="Close connection help" onClick={() => setHelp(false)}><X size={16} /></button>
         </aside>}
@@ -162,24 +201,66 @@ export default function App() {
         {status === 'stale' && <div className="message-banner error-banner" role="status"><TriangleAlert size={18} /><p>No valid packet in the last 3 seconds. Check that the selected port is sending VIBRAWISK measurements at 115200 baud.</p></div>}
 
         <div className="session-bar">
-          <div className={demo ? 'session-source demo-source' : 'session-source'}>{demo ? <FlaskConical size={16} /> : <Cpu size={17} />}
-            <strong>{demo ? 'Demo mode' : 'Arduino Uno'}</strong><span>{demo ? 'Simulated measurements' : '115200 baud'}</span></div>
-          <div className="session-stats"><span><Activity size={16} /><span>Packet rate</span> <strong>{rate === null ? '—' : `${rate.toFixed(1)} Hz`}</strong></span>
+          <div className="session-source">{demo ? <FlaskConical size={17} /> : <Cpu size={17} />}
+            <strong>{demo ? 'Demo mode' : whisker.name}</strong><Status status={status} /></div>
+          <div className="session-stats"><span><Layers2 size={16} /><span>Sensors</span><strong>{reporting} / {sensors.length}</strong></span>
+            <span><Activity size={16} /><span>Packet rate</span> <strong>{rate === null ? '—' : `${rate.toFixed(1)} Hz`}</strong></span>
             <span><Timer size={16} /><span>Session</span> <strong>{sessionDuration}</strong></span></div>
         </div>
 
-        <ChannelPicker session={session} selected={sensorId} onSelect={setSensorId} />
-        <SensorMetrics reading={reading} />
-        <div className="instrument-grid">
-          <SignalChart key={chartKey + '-' + sensorId} channel={channel} empty={!channel.history.length} ready={available || serialOpen}
-            onClear={() => { channel.clearChart(); refresh(); }} onDemo={startDemo} />
-          <div className="side-panels">
-            <DisturbancePanel channel={channel} reading={reading} />
-            <ExperimentPanel session={session} now={now} onChange={refresh} />
+        <section id="overview" aria-labelledby="overview-heading">
+          <header className="section-heading chart-toolbar">
+            <h2 id="overview-heading">Overview</h2>
+            <div className="chart-controls" role="group" aria-label="All charts">
+              {frozen && <span className="pause-notice" role="status">Charts paused · recording continues</span>}
+              <div className="segmented window-control" role="group" aria-label="Chart time window">
+                {windows.map(value => <button key={value} type="button" aria-pressed={seconds === value} onClick={() => setSeconds(value)}>{value}s</button>)}
+              </div>
+              <button className="icon-button" type="button" title={frozen ? 'Resume charts' : 'Pause charts'} aria-label={frozen ? 'Resume charts' : 'Pause charts'} onClick={togglePause} disabled={!hasHistory && !frozen}>
+                {frozen ? <Play size={16} /> : <Pause size={16} />}
+              </button>
+              <button className="icon-button" type="button" title="Clear chart history" aria-label="Clear chart history" onClick={clearCharts} disabled={!hasHistory}><RotateCcw size={16} /></button>
+              <button className="icon-button" type="button" title="Autoscale all amplitude charts" aria-label="Autoscale all amplitude charts" aria-pressed={autoscale} onClick={() => setAutoscale(!autoscale)}><Maximize size={16} /></button>
+            </div>
+          </header>
+          <div className="instrument-grid">
+            <article className="panel combined-panel" aria-labelledby="combined-heading">
+              <header className="panel-heading">
+                <div className="heading-with-icon"><span className="heading-icon"><Layers2 size={20} /></span>
+                  <div><h3 id="combined-heading">Combined signal</h3><p>Mean across reporting sensors</p></div></div>
+                <DetectionStatus reading={combined} />
+              </header>
+              <SensorMetrics reading={combined} label="Combined" />
+              <SignalChart channel={session.combined} clock={session.combined} theme={theme}
+                options={plotOptions('combined')} waiting={serialOpen ? 'Waiting for a valid packet' : 'Connect a device or try Demo'} />
+            </article>
+            <div className="side-panels">
+              <DisturbancePanel session={session} />
+              <ExperimentPanel session={session} now={now} onChange={refresh} />
+            </div>
           </div>
-        </div>
-        <EventHistory channel={channel} source={session.source} now={now} />
+        </section>
+        <section id="sensors" className="sensor-section" aria-labelledby="sensors-heading">
+          <header className="section-heading"><h2 id="sensors-heading">Individual piezos</h2></header>
+          <div className="sensor-grid">
+            {sensors.map(({ id, pin }) => {
+              const reading = session.liveReading(id);
+              const channel = session.channels[id];
+              return <article className="panel sensor-panel" key={id} aria-labelledby={'sensor-heading-' + id}>
+                <header className="panel-heading"><div className="heading-with-icon">
+                  <span className="heading-icon"><Activity size={20} /></span>
+                  <div><h3 id={'sensor-heading-' + id}>Sensor {id}</h3><p>Analog pin {pin}</p></div>
+                </div><DetectionStatus reading={reading} /></header>
+                <SensorMetrics reading={reading} label={'Sensor ' + id} />
+                <SignalChart channel={channel} clock={session.combined} theme={theme}
+                  options={plotOptions(id)} waiting={`Waiting for Sensor ${id}`} />
+                <div className="sensor-foot"><span>Session max <strong>{channel.maximumPeak === null ? '—' : channel.maximumPeak.toFixed(2) + ' ADC'}</strong></span>
+                  <span>Events <strong>{channel.eventTotal}</strong></span></div>
+              </article>;
+            })}
+          </div>
+        </section>
+        <EventHistory session={session} now={now} />
       </main>
-    </div>
   </div>;
 }

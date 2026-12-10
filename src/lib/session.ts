@@ -1,5 +1,5 @@
 import { MAX_RECORDED_READINGS, type Experiment } from './experiment';
-import type { SensorId, SensorPacket, SensorReading, Source } from './sensor';
+import { combineReadings, type SensorPacket, type SensorReading, type SensorView, type Source } from './sensor';
 
 const STALE_MS = 3000;
 const HISTORY_LIMIT = 2400;
@@ -28,7 +28,7 @@ export class SensorChannel {
   private nextEventId = 1;
   private priorDetection: boolean | null = null;
 
-  constructor(readonly id: SensorId) {}
+  constructor(readonly id: SensorView) {}
 
   reset() {
     this.latest = null;
@@ -87,6 +87,7 @@ export class SensorChannel {
 
 export class SensorSession {
   readonly channels = { 1: new SensorChannel(1), 2: new SensorChannel(2) };
+  readonly combined = new SensorChannel('combined');
   source: Source = 'serial';
   status: SignalStatus = 'disconnected';
   start: number | null = null;
@@ -107,6 +108,7 @@ export class SensorSession {
     this.secondChannelPresent = false;
     this.channels[1].reset();
     this.channels[2].reset();
+    this.combined.reset();
   }
 
   begin(source: Source, now: number) {
@@ -115,8 +117,9 @@ export class SensorSession {
     this.start = now;
   }
 
-  liveReading(id: SensorId): SensorReading | null {
+  liveReading(id: SensorView): SensorReading | null {
     if (this.status !== 'receiving' && this.status !== 'demo') return null;
+    if (id === 'combined') return this.combined.latest;
     if (id === 2 && !this.secondChannelPresent) return null;
     return this.channels[id].latest;
   }
@@ -128,6 +131,7 @@ export class SensorSession {
     if (second) this.channels[2].receive(second);
     else if (this.secondChannelPresent) this.channels[2].interruptEvent();
     this.secondChannelPresent = second !== undefined;
+    this.combined.receive(combineReadings(packet));
 
     this.ticks.push(first.timestamp);
     this.pruneRate(first.timestamp);
@@ -141,12 +145,14 @@ export class SensorSession {
       this.status = 'stale';
       this.channels[1].interruptEvent();
       this.channels[2].interruptEvent();
+      this.combined.interruptEvent();
     }
   }
 
   close(now: number, message = '') {
     this.channels[1].interruptEvent();
     this.channels[2].interruptEvent();
+    this.combined.interruptEvent();
     this.stopRecording(now);
     this.status = 'disconnected';
     if (this.start !== null && this.end === null) this.end = now;

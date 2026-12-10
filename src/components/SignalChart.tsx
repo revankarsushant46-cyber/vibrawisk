@@ -1,30 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
-import { Activity, Maximize, Pause, Play, RotateCcw } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Activity } from 'lucide-react';
 import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
 import { clockTime } from '../lib/format';
 import type { SensorChannel } from '../lib/session';
 import type { SensorReading } from '../lib/sensor';
 
-const colors = { peak: '#53e5e7', rms: '#a59af9', smooth: '#63a8ff', intensity: '#53e5e7', detection: '#ffb76e' };
-const axisFont = '11px IBM Plex Mono, monospace';
-const windows = [10, 30, 60] as const;
-type WindowSize = typeof windows[number];
+const axisFont = '12px IBM Plex Mono, monospace';
+export const windows = [10, 30, 60] as const;
+export type WindowSize = typeof windows[number];
 
-interface ChartControls {
+export interface FrozenPlot {
+  readings: SensorReading[];
+  end: number;
+}
+
+interface ChartOptions {
   seconds: WindowSize;
   autoscale: boolean;
-  frozen: { readings: SensorReading[]; end: number } | null;
+  frozen: FrozenPlot | null;
 }
 
-function LegendItem({ name, color }: { name: string; color: string }) {
-  return <span className="chart-key"><i style={{ backgroundColor: color }} />{name}</span>;
+function LegendItem({ name, tone }: { name: string; tone: string }) {
+  return <span className="chart-key"><i className={tone} />{name}</span>;
 }
 
-function makePlot(host: HTMLDivElement, timeline: boolean, tooltip: HTMLDivElement) {
+function makePlot(host: HTMLDivElement, timeline: boolean, tooltip: HTMLDivElement, height: number) {
+  const style = getComputedStyle(host);
+  const palette = (key: string) => style.getPropertyValue('--chart-' + key).trim();
   const axis = {
-    stroke: '#8d9eb6', font: axisFont,
-    grid: { stroke: '#203044', width: 1 }, ticks: { show: false }, gap: 8,
+    stroke: palette('axis'), font: axisFont,
+    grid: { stroke: palette('grid'), width: 1 }, ticks: { show: false }, gap: 8,
   };
   const xAxis: uPlot.Axis = {
     ...axis, size: 25, space: 60,
@@ -34,12 +40,11 @@ function makePlot(host: HTMLDivElement, timeline: boolean, tooltip: HTMLDivEleme
     }),
   };
   const yAxis: uPlot.Axis = {
-    ...axis, size: 43, space: timeline ? 18 : 30,
+    ...axis, size: 49, space: timeline ? 17 : 30,
     ...(timeline ? { splits: () => [0, 50, 100], values: (_plot, values) => values.map(value => `${value}%`) } : {}),
   };
-  const size = timeline ? 98 : 246;
   const chart = new uPlot({
-    width: Math.max(host.clientWidth, 120), height: size,
+    width: Math.max(host.clientWidth, 120), height,
     padding: [8, 16, 0, 0],
     legend: { show: false },
     cursor: { drag: { x: false, y: false, setScale: false }, points: { size: 5 } },
@@ -47,16 +52,16 @@ function makePlot(host: HTMLDivElement, timeline: boolean, tooltip: HTMLDivEleme
     axes: [xAxis, yAxis],
     series: timeline ? [
       {},
-      { label: 'Intensity', stroke: colors.intensity, width: 1.6, fill: '#53e5e719', points: { show: false } },
+      { label: 'Intensity', stroke: palette('peak'), width: 1.6, fill: palette('fill'), points: { show: false } },
       {
-        label: 'Detection', scale: 'detection', stroke: colors.detection, width: 1.5,
-        fill: '#ffb76e42', paths: uPlot.paths.stepped?.({ align: 1 }), points: { show: false },
+        label: 'Detection', scale: 'detection', stroke: palette('detection'), width: 1.5,
+        fill: palette('event-fill'), paths: uPlot.paths.stepped?.({ align: 1 }), points: { show: false },
       },
     ] : [
       {},
-      { label: 'Peak', stroke: colors.peak, width: 1.7, fill: '#53e5e714', points: { show: false } },
-      { label: 'RMS', stroke: colors.rms, width: 1.55, points: { show: false } },
-      { label: 'Smoothed RMS', stroke: colors.smooth, width: 1.55, points: { show: false } },
+      { label: 'Peak', stroke: palette('peak'), width: 1.8, fill: palette('fill'), points: { show: false } },
+      { label: 'RMS', stroke: palette('rms'), width: 1.55, points: { show: false } },
+      { label: 'Smoothed RMS', stroke: palette('smooth'), width: 1.55, points: { show: false } },
     ],
     hooks: {
       setCursor: [plot => {
@@ -77,7 +82,7 @@ function makePlot(host: HTMLDivElement, timeline: boolean, tooltip: HTMLDivEleme
       }],
     },
   }, timeline ? [[], [], []] : [[], [], [], []], host);
-  return { chart, size };
+  return { chart, height };
 }
 
 function chartData(history: readonly SensorReading[], min: number, max: number) {
@@ -112,50 +117,54 @@ function chartData(history: readonly SensorReading[], min: number, max: number) 
     timeline: [x, intensity, detection] as uPlot.AlignedData, largest };
 }
 
-export function SignalChart({ channel, empty, ready, onClear, onDemo }: {
+export function SignalChart({ channel, clock, options, theme, waiting }: {
   channel: SensorChannel;
-  empty: boolean;
-  ready: boolean;
-  onClear: () => void;
-  onDemo: () => void;
+  clock: SensorChannel;
+  options: ChartOptions;
+  theme: 'dark' | 'light';
+  waiting: string;
 }) {
   const amplitudeHost = useRef<HTMLDivElement>(null);
   const timelineHost = useRef<HTMLDivElement>(null);
   const amplitudeTip = useRef<HTMLDivElement>(null);
   const timelineTip = useRef<HTMLDivElement>(null);
-  const [seconds, setSeconds] = useState<WindowSize>(30);
-  const [autoscale, setAutoscale] = useState(true);
-  const [paused, setPaused] = useState(false);
-  const controls = useRef<ChartControls>({ seconds, autoscale, frozen: null });
-  const redraw = useRef<() => void>(() => {});
+  const controls = useRef(options);
+  const redraw = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    controls.current = options;
+    redraw.current?.();
+  }, [options.seconds, options.autoscale, options.frozen]);
 
   useEffect(() => {
     const amplitude = amplitudeHost.current!;
     const timeline = timelineHost.current!;
-    const first = makePlot(amplitude, false, amplitudeTip.current!);
-    const second = makePlot(timeline, true, timelineTip.current!);
+    const first = makePlot(amplitude, false, amplitudeTip.current!, channel.id === 'combined' ? 210 : 175);
+    const second = makePlot(timeline, true, timelineTip.current!, 78);
     const observer = new ResizeObserver(() => {
-      first.chart.setSize({ width: Math.max(120, amplitude.clientWidth), height: first.size });
-      second.chart.setSize({ width: Math.max(120, timeline.clientWidth), height: second.size });
+      first.chart.setSize({ width: Math.max(120, amplitude.clientWidth), height: first.height });
+      second.chart.setSize({ width: Math.max(120, timeline.clientWidth), height: second.height });
     });
     observer.observe(amplitude);
     observer.observe(timeline);
 
     let lastHistory: SensorReading[] | undefined;
     let lastReading: SensorReading | undefined;
+    let lastTime: number | undefined;
     let lastSeconds: number | undefined;
     let lastAutoscale: boolean | undefined;
     redraw.current = () => {
       const { frozen, seconds: windowSize, autoscale: fit } = controls.current;
       const history = frozen?.readings ?? channel.history;
       const latest = history.at(-1);
-      if (history === lastHistory && latest === lastReading && lastSeconds === windowSize && lastAutoscale === fit) return;
+      const time = frozen?.end ?? clock.latest?.timestamp;
+      if (history === lastHistory && latest === lastReading && time === lastTime && lastSeconds === windowSize && lastAutoscale === fit) return;
       lastHistory = history;
       lastReading = latest;
+      lastTime = time;
       lastSeconds = windowSize;
       lastAutoscale = fit;
 
-      const end = (frozen?.end ?? latest?.timestamp ?? Date.now()) / 1000;
+      const end = (time ?? latest?.timestamp ?? Date.now()) / 1000;
       const start = end - windowSize;
       const data = chartData(history, start, end);
       // Keep the scale readable for the low-amplitude baseline as well.
@@ -173,78 +182,40 @@ export function SignalChart({ channel, empty, ready, onClear, onDemo }: {
       });
     };
     redraw.current();
-    const timer = window.setInterval(() => redraw.current(), 180);
+    const timer = window.setInterval(() => redraw.current?.(), 180);
     return () => {
       window.clearInterval(timer);
+      redraw.current = null;
       observer.disconnect();
       first.chart.destroy();
       second.chart.destroy();
     };
-  }, [channel]);
+  }, [channel, clock, theme]);
 
-  function togglePause() {
-    controls.current.frozen = paused ? null : {
-      readings: [...channel.history], end: channel.history.at(-1)?.timestamp ?? Date.now(),
-    };
-    setPaused(!paused);
-    redraw.current();
-  }
+  const shownEmpty = (options.frozen?.readings ?? channel.history).length === 0;
+  const label = channel.id === 'combined' ? 'Combined signal' : 'Sensor ' + channel.id;
 
-  function clear() {
-    if (paused) controls.current.frozen = { readings: [], end: Date.now() };
-    onClear();
-    redraw.current();
-  }
-
-  const shownEmpty = paused ? controls.current.frozen?.readings.length === 0 : empty;
-
-  return <section className="panel signal-panel" aria-labelledby="signal-heading">
-    <div className="panel-heading signal-heading">
-      <div className="heading-with-icon">
-        <span className="heading-icon"><Activity size={20} /></span>
-        <div><h2 id="signal-heading">Signal monitor</h2><p>Sensor {channel.id} · Windowed vibration measurements</p></div>
-      </div>
-      <div className="chart-controls">
-        <div className="segmented window-control" aria-label="Chart time window">
-          {windows.map(value => <button key={value} type="button" aria-pressed={seconds === value} onClick={() => {
-            controls.current.seconds = value;
-            setSeconds(value);
-            redraw.current();
-          }}>{value}s</button>)}
-        </div>
-        <button className="icon-button" type="button" title={paused ? 'Resume graphs' : 'Pause graphs'} aria-label={paused ? 'Resume graphs' : 'Pause graphs'} onClick={togglePause}>
-          {paused ? <Play size={17} /> : <Pause size={17} />}
-        </button>
-        <button className="icon-button" type="button" title="Clear graphs" aria-label="Clear graphs" onClick={clear}><RotateCcw size={16} /></button>
-        <button className="icon-button autoscale-button" type="button" title={autoscale ? 'Autoscale on. Switch to fixed ADC scale.' : 'Fixed ADC scale. Enable autoscale.'} aria-label="Autoscale amplitude" aria-pressed={autoscale} onClick={() => {
-          controls.current.autoscale = !autoscale;
-          setAutoscale(!autoscale);
-          redraw.current();
-        }}><Maximize size={16} /></button>
-      </div>
-    </div>
+  return <div className="signal-plots">
     <div className="plot-block">
       <div className="plot-labels"><span className="axis-label">Amplitude <span>· ADC counts</span></span><div className="plot-legend">
-        <LegendItem name="Peak" color={colors.peak} /><LegendItem name="RMS" color={colors.rms} /><LegendItem name="Smoothed RMS" color={colors.smooth} />
+        <LegendItem name="Peak" tone="trace-peak" /><LegendItem name="RMS" tone="trace-rms" /><LegendItem name="Smoothed RMS" tone="trace-smooth" />
       </div></div>
       <div className="plot-frame">
-        <div className="plot-host" ref={amplitudeHost} role="img" aria-label="Peak amplitude, RMS and smoothed RMS over time" />
+        <div className="plot-host" ref={amplitudeHost} role="img" aria-label={label + ' amplitude over time'} />
         <div className="plot-tooltip" ref={amplitudeTip} hidden />
         {shownEmpty && <div className="plot-empty">
-          <Activity size={25} /><strong>{paused ? 'Graphs paused' : ready ? 'Waiting for a reading' : 'Awaiting sensor data'}</strong>
-          {!paused && !ready && <button className="text-button" type="button" onClick={onDemo}>Try simulated demo</button>}
+          <Activity size={20} /><strong>{options.frozen ? 'Charts paused' : waiting}</strong>
         </div>}
       </div>
     </div>
     <div className="plot-block timeline-block">
-      <div className="plot-labels"><span className="axis-label">Intensity &amp; detection</span><div className="plot-legend">
-        <LegendItem name="Intensity" color={colors.intensity} /><LegendItem name="Detected" color={colors.detection} />
+      <div className="plot-labels"><span className="axis-label">Intensity and detection</span><div className="plot-legend">
+        <LegendItem name="Intensity" tone="trace-peak" /><LegendItem name="Detected" tone="trace-detection" />
       </div></div>
-      <div className="plot-frame" role="img" aria-label="Relative intensity and disturbance detection timeline">
-        <div className="plot-host" ref={timelineHost} />
+      <div className="plot-frame">
+        <div className="plot-host" ref={timelineHost} role="img" aria-label={label + ' intensity and detection over time'} />
         <div className="plot-tooltip" ref={timelineTip} hidden />
       </div>
     </div>
-    {paused && <p className="pause-notice" role="status"><Pause size={14} /> Graphs paused. Measurements and recording continue.</p>}
-  </section>;
+  </div>;
 }

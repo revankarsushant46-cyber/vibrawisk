@@ -1,74 +1,49 @@
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import {
-  Activity, AudioLines, ArrowUpRight, ChevronDown, Circle, Download, Fingerprint, FlaskConical,
-  Gauge, History, Radio, Square, Waves, Zap, type LucideIcon,
+  ChevronDown, Circle, Download, Fingerprint, FlaskConical, History, Radio, Square, Zap,
 } from 'lucide-react';
 import { classifyDisturbance } from '../lib/classification';
 import { downloadExperiment, experimentPresets } from '../lib/experiment';
 import { clockTime, duration } from '../lib/format';
-import type { SensorChannel, SensorSession } from '../lib/session';
-import { sensors, type SensorId, type SensorReading, type Source } from '../lib/sensor';
+import type { SensorSession } from '../lib/session';
+import { sensors, type SensorReading, type SensorView } from '../lib/sensor';
 
-export function ChannelPicker({ session, selected, onSelect }: {
-  session: SensorSession; selected: SensorId; onSelect: (sensor: SensorId) => void;
-}) {
-  return <div className="channel-picker" role="group" aria-label="Display sensor">
-    {sensors.map(({ id, pin }) => {
-      const reading = session.liveReading(id);
-      return <button className="channel-button" key={id} type="button" aria-pressed={selected === id} onClick={() => onSelect(id)}>
-        <span className="channel-title"><Activity size={16} /><strong>Sensor {id}</strong><span className="channel-pin">{pin}</span></span>
-        <span className="channel-snapshot">
-          <span className={reading?.detected ? 'channel-state channel-detected' : 'channel-state'}>
-            {reading ? reading.detected ? 'Detected' : 'Idle' : 'No signal'}
-          </span>
-          {reading && <span className="channel-peak" title="Peak amplitude">{reading.peak.toFixed(2)} ADC</span>}
-        </span>
-      </button>;
-    })}
-  </div>;
-}
+const metrics = [
+  { key: 'peak', label: 'Peak', unit: 'ADC', tone: 'trace-peak' },
+  { key: 'rms', label: 'RMS', unit: 'ADC', tone: 'trace-rms' },
+  { key: 'smoothRMS', label: 'Smoothed RMS', unit: 'ADC', tone: 'trace-smooth' },
+  { key: 'intensity', label: 'Intensity', unit: '%', tone: null },
+] as const;
 
-function MetricCard({ label, value, unit, icon: Icon, color }: {
-  label: string; value: number | null; unit: string; icon: LucideIcon; color: string;
-}) {
-  return <article className="panel metric-card" style={{ '--metric-accent': color } as CSSProperties}>
-    <div className="metric-top"><span className="metric-icon"><Icon size={17} /></span><h2>{label}</h2></div>
-    <div className="metric-number"><span>{value === null ? '—' : value.toFixed(2)}</span><small>{unit}</small></div>
-  </article>;
-}
-
-export function SensorMetrics({ reading }: { reading: SensorReading | null }) {
-  return <div className="metrics-grid" aria-label="Latest sensor measurements">
-    <MetricCard label="Peak amplitude" value={reading?.peak ?? null} unit="ADC" icon={AudioLines} color="#62e4e4" />
-    <MetricCard label="RMS vibration" value={reading?.rms ?? null} unit="ADC" icon={Activity} color="#b2a4ff" />
-    <MetricCard label="Smoothed RMS" value={reading?.smoothRMS ?? null} unit="ADC" icon={Waves} color="#7ab5ff" />
-    <MetricCard label="Relative intensity" value={reading?.intensity ?? null} unit="%" icon={Gauge} color="#ffbc7d" />
-  </div>;
-}
-
-export function DisturbancePanel({ channel, reading }: { channel: SensorChannel; reading: SensorReading | null }) {
+export function DetectionStatus({ reading }: { reading: SensorReading | null }) {
   const state = reading ? reading.detected ? 'Detected' : 'Idle' : 'No signal';
-  const classification = classifyDisturbance(channel.history);
+  return <span className={reading?.detected ? 'tag detected-tag' : 'tag'}><i className="status-dot" />{state}</span>;
+}
+
+export function SensorMetrics({ reading, label }: { reading: SensorReading | null; label: string }) {
+  return <dl className="metrics-grid" aria-label={label + ' readings'}>
+    {metrics.map(({ key, label: metric, unit, tone }) => <div className="metric" key={key}>
+      <dt>{tone && <i className={tone} />}{metric}</dt>
+      <dd>{reading ? reading[key].toFixed(2) : '—'}<small>{unit}</small></dd>
+    </div>)}
+  </dl>;
+}
+
+export function DisturbancePanel({ session }: { session: SensorSession }) {
+  const reading = session.liveReading('combined');
+  const state = reading ? reading.detected ? 'Disturbance detected' : 'Idle' : 'No signal';
+  const classification = classifyDisturbance(session.combined.history);
   return <section className="panel disturbance-panel" aria-labelledby="disturbance-heading">
     <div className="panel-heading compact-heading"><div className="heading-with-icon">
-      <span className="heading-icon"><Radio size={19} /></span><h2 id="disturbance-heading">Disturbance</h2>
+      <span className="heading-icon"><Radio size={19} /></span><div><h2 id="disturbance-heading">Disturbance</h2><p>Either sensor can trigger an event</p></div>
     </div></div>
     <div className={`detection-state ${reading?.detected ? 'detected' : ''}`}>
       <span className="detection-icon"><Zap size={23} /></span>
-      <div><span className="eyebrow">Detection state</span><strong role="status">{state}</strong></div>
+      <div><strong role="status">{state}</strong><small>{session.combined.eventTotal} combined events</small></div>
     </div>
-    <div className="intensity-readout">
-      <div className="intensity-label"><span>Relative intensity</span><strong>{reading ? `${reading.intensity.toFixed(1)}%` : '—'}</strong></div>
-      <div className="meter" role="meter" aria-label="Relative intensity" aria-valuemin={0} aria-valuemax={100}
-        aria-valuenow={reading?.intensity ?? 0} aria-valuetext={reading ? undefined : 'No signal'}>
-        {Array.from({ length: 20 }, (_, index) => <i key={index} style={{ '--fill': `${Math.max(0, Math.min(1, (reading?.intensity ?? 0) / 5 - index)) * 100}%` } as CSSProperties} />)}
-      </div>
-      <div className="meter-scale"><span>0%</span><span>50%</span><span>100%</span></div>
-    </div>
-    <div className="summary-grid">
-      <div className="summary-card"><span><ArrowUpRight size={14} /> Max peak</span><strong>{channel.maximumPeak?.toFixed(2) ?? '—'}{channel.maximumPeak !== null && <small> ADC</small>}</strong></div>
-      <div className="summary-card"><span><Zap size={14} /> Total events</span><strong>{channel.eventTotal}</strong></div>
-    </div>
+    <ul className="channel-states" aria-label="Detection by sensor">
+      {sensors.map(({ id, pin }) => <li key={id}><span>Sensor {id} <small>{pin}</small></span><DetectionStatus reading={session.liveReading(id)} /></li>)}
+    </ul>
     <div className="classification"><span><Fingerprint size={16} /> Classification</span><span className="tag">{classification.status === 'uncalibrated' ? 'Uncalibrated' : classification.label}</span></div>
   </section>;
 }
@@ -85,7 +60,7 @@ export function ExperimentPanel({ session, now, onChange }: { session: SensorSes
 
   return <section id="recording" className="panel experiment-panel" aria-labelledby="experiment-heading">
     <div className="panel-heading compact-heading"><div className="heading-with-icon">
-      <span className="heading-icon"><FlaskConical size={19} /></span><h2 id="experiment-heading">Experiment</h2>
+      <span className="heading-icon"><FlaskConical size={19} /></span><div><h2 id="experiment-heading">Experiment</h2><p>Records every reporting sensor</p></div>
     </div><span role="status" className={`tag ${recording ? 'recording-tag' : ''}`}>{captureStatus}</span></div>
     <label className="field-label" htmlFor="experiment-label">Experiment label</label>
     <div className="select-control"><select id="experiment-label" value={preset} disabled={recording} onChange={event => setPreset(event.target.value)}>
@@ -111,13 +86,24 @@ export function ExperimentPanel({ session, now, onChange }: { session: SensorSes
   </section>;
 }
 
-export function EventHistory({ channel, source, now }: { channel: SensorChannel; source: Source; now: number }) {
+const eventFilters = [
+  { id: 'combined', label: 'Combined' },
+  { id: 1, label: 'Sensor 1' },
+  { id: 2, label: 'Sensor 2' },
+] as const;
+
+export function EventHistory({ session, now }: { session: SensorSession; now: number }) {
+  const [selected, setSelected] = useState<SensorView>('combined');
+  const channel = selected === 'combined' ? session.combined : session.channels[selected];
+  const isCombined = selected === 'combined';
   return <section id="events" className="panel event-panel" aria-labelledby="events-heading">
     <div className="panel-heading"><div className="heading-with-icon">
-      <span className="heading-icon"><History size={19} /></span><div><h2 id="events-heading">Event history</h2><p>Sensor {channel.id} disturbances during this session</p></div>
-    </div><span className="tag">{source === 'demo' ? 'Demo data' : `${channel.events.length} shown`}</span></div>
+      <span className="heading-icon"><History size={19} /></span><div><h2 id="events-heading">Event history</h2><p>{session.source === 'demo' ? 'Simulated disturbances' : 'Disturbances in this session'}</p></div>
+    </div><div className="segmented" role="group" aria-label="Event history sensor">
+      {eventFilters.map(({id, label}) => <button key={id} type="button" aria-pressed={id === selected} onClick={() => setSelected(id)}>{label}</button>)}
+    </div></div>
     <div className="event-table-wrap"><table>
-      <thead><tr><th scope="col">Timestamp</th><th scope="col">Maximum peak</th><th scope="col">RMS at peak</th><th scope="col">Duration</th><th scope="col">Status</th></tr></thead>
+      <thead><tr><th scope="col">Timestamp</th><th scope="col">{isCombined ? 'Maximum mean peak' : 'Maximum peak'}</th><th scope="col">{isCombined ? 'Mean RMS at peak' : 'RMS at peak'}</th><th scope="col">Duration</th><th scope="col">Status</th></tr></thead>
       <tbody>{channel.events.length ? channel.events.map(event => <tr key={event.id}>
         <td><time dateTime={new Date(event.start).toISOString()}>{clockTime(event.start)}</time></td>
         <td>{event.maximumPeak.toFixed(2)} <span>ADC</span></td>

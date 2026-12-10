@@ -9,6 +9,7 @@ export interface SensorReading {
 
 export type Source = 'serial' | 'demo';
 export type SensorId = 1 | 2;
+export type SensorView = 'combined' | SensorId;
 export type SensorPacket = readonly [SensorReading, SensorReading?];
 
 export const whisker = { name: 'Arduino Uno', baudRate: 115200 };
@@ -16,6 +17,19 @@ export const sensors = [
   { id: 1, pin: 'A0' },
   { id: 2, pin: 'A1' },
 ] as const;
+
+export function combineReadings([first, second]: SensorPacket): SensorReading {
+  if (!second) return first;
+
+  return {
+    timestamp: first.timestamp,
+    peak: first.peak / 2 + second.peak / 2,
+    rms: first.rms / 2 + second.rms / 2,
+    smoothRMS: first.smoothRMS / 2 + second.smoothRMS / 2,
+    intensity: first.intensity / 2 + second.intensity / 2,
+    detected: first.detected || second.detected,
+  };
+}
 
 const decimal = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
 const metrics = ['Peak', 'RMS', 'SmoothRMS', 'Intensity', 'Detection'];
