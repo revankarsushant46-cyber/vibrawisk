@@ -27,12 +27,30 @@ class ApiError extends Error {
 
 function arduino(args, operation, timeout = 120_000) {
   return new Promise((resolve, reject) => {
-    execFile(cli, args, { timeout, maxBuffer: 512 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    const windows = process.platform === 'win32';
+    let timedOut = false;
+    let timer;
+    const child = execFile(cli, args, { timeout: windows ? 0 : timeout, maxBuffer: 512 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      clearTimeout(timer);
       const log = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n').slice(-24_000);
       if (!error) return resolve({ stdout, log });
       if (error.code === 'ENOENT') return reject(new ApiError(503, 'Arduino CLI was not found. Install it or pass its path when starting the helper.'));
-      reject(new ApiError(422, error.killed ? operation + ' timed out.' : operation + ' failed.', log));
+      if (timedOut || error.killed) return reject(new ApiError(422, operation + ' timed out.', log));
+      if (operation === 'Upload' && /access is denied|access denied|resource busy/i.test(log)) {
+        return reject(new ApiError(422, 'The serial port is busy or inaccessible. Disconnect Live USB and close any other serial monitors, then try again.', log));
+      }
+      reject(new ApiError(422, operation + ' failed.', log));
     });
+    if (windows && child.pid) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        // Arduino CLI starts its own programmer. Stop both before the programmer can orphan its port handle.
+        const taskkill = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+        execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, error => {
+          if (error && child.exitCode === null && child.signalCode === null) child.kill();
+        });
+      }, timeout);
+    }
   });
 }
 
@@ -94,7 +112,7 @@ async function firmware(request, upload) {
     await writeFile(join(sketch, 'Vibrawisk.ino'), input.source, 'utf8');
     const compiled = await arduino(['compile', '--fqbn', board, '--output-dir', output, sketch], 'Compilation');
     if (!upload) return { message: 'Sketch compiled for Arduino Uno.', log: compiled.log };
-    const uploaded = await arduino(['upload', '--fqbn', board, '--port', input.port, '--input-dir', output, sketch], 'Upload', 45_000);
+    const uploaded = await arduino(['upload', '--verify', '--fqbn', board, '--port', input.port, '--input-dir', output, sketch], 'Upload', 45_000);
     return {
       message: 'Sketch uploaded. The Uno runs it after reset.',
       log: [compiled.log, uploaded.log].filter(Boolean).join('\n'),
