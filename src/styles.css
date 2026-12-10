@@ -120,6 +120,20 @@ h1, h2, p { margin: 0; }
 .session-stats strong { font: 500 .82rem var(--mono); color: #e3f0fc; white-space: nowrap; }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.channel-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin-bottom: 14px; }
+.channel-button {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px;
+  min-height: 48px; padding: 8px 12px; text-align: left; color: var(--muted);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+}
+.channel-button:hover { background: #192838; }
+.channel-button[aria-pressed=true] { background: #132c37; border-color: #32606a; color: var(--accent); }
+.channel-title, .channel-snapshot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.channel-title strong { font-size: .88rem; font-weight: 650; }
+.channel-pin { font: 500 .73rem var(--mono); padding: 2px 5px; border: 1px solid #3b4b5d; border-radius: 4px; }
+.channel-state { font-size: .78rem; color: var(--muted); }
+.channel-detected { color: var(--amber); }
+.channel-peak { font: 500 .75rem var(--mono); color: #d7e5f6; white-space: nowrap; }
 .metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 15px; }
 .metric-card { padding: 13px 15px 15px; }
 .metric-top { display: flex; align-items: center; gap: 9px; }

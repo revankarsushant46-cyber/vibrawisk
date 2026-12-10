@@ -1,4 +1,4 @@
-import type { SensorReading, Source } from './sensor';
+import type { SensorId, SensorReading, Source } from './sensor';
 
 export const experimentPresets = ['Baseline', 'Gentle touch', 'Strong touch', 'Airflow', 'Object wake', 'Custom label'] as const;
 export const MAX_RECORDED_READINGS = 200_000;
@@ -8,7 +8,7 @@ export interface Experiment {
   source: Source;
   start: number;
   end: number | null;
-  readings: SensorReading[];
+  readings: Array<SensorReading & { sensor: SensorId }>;
   full: boolean;
 }
 
@@ -30,9 +30,10 @@ export function experimentCsv(experiment: Experiment) {
     reading.smoothRMS,
     reading.intensity,
     reading.detected ? 100 : 0,
+    reading.sensor,
   ].join(','));
   return [
-    'timestamp_utc,elapsed_ms,source,experiment_label,peak_adc,rms_adc,smoothed_rms_adc,intensity_percent,detection',
+    'timestamp_utc,elapsed_ms,source,experiment_label,peak_adc,rms_adc,smoothed_rms_adc,intensity_percent,detection,sensor',
     ...lines,
   ].join('\r\n') + '\r\n';
 }

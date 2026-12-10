@@ -1,6 +1,6 @@
 # VIBRAWISK
 
-VIBRAWISK is the local web dashboard for a biomimetic whisker sensor built with a piezoelectric disc and an Arduino Uno. It reads processed vibration measurements from the Arduino over USB and records labeled experiments as CSV.
+VIBRAWISK is a web dashboard for a biomimetic whisker sensor system built with piezoelectric discs and an Arduino Uno. It reads processed vibration measurements from the Arduino over USB and records labeled experiments as CSV.
 
 ## Run locally
 
@@ -25,17 +25,17 @@ The hosted HTTPS dashboard works with the serial ports on the computer where you
 The port chooser accepts available serial devices without a manufacturer filter. For readings to appear, the selected device must send the VIBRAWISK packet format at 115200 baud. Each line from the Arduino summarizes 100 ADC samples. Web Serial requires a supported browser, HTTPS or localhost, and an explicit port selection. [Chrome Web Serial documentation](https://developer.chrome.com/docs/capabilities/serial)
 
 ```text
-Peak:221.89\tRMS:124.76\tSmoothRMS:56.71\tIntensity:85.34\tDetection:100
+Peak1:221.89\tRMS1:124.76\tSmoothRMS1:56.71\tIntensity1:85.34\tDetection1:100\tPeak2:3.11\tRMS2:0.00\tSmoothRMS2:0.00\tIntensity2:0.00\tDetection2:0
 ```
 
-The example uses `\t` to represent tab characters. The plot shows the transmitted summary values. It cannot reconstruct the raw piezo waveform.
+The example uses `\t` to represent tab characters. Sensor 1 maps to A0 and Sensor 2 maps to A1. Both channels in a serial line share a receipt timestamp. Older sketches with unsuffixed field names still populate Sensor 1. The plot displays the transmitted window summaries.
 
 ## Monitor and record
 
-- Choose a 10, 30, or 60 second window. Use **Pause graphs** to freeze the plots while sampling and recording continue. **Clear graphs** clears only the displayed chart history. **Autoscale amplitude** switches between a scale that fits the displayed data and the fixed 0–1023 ADC scale.
-- **Total events** counts observed `Detection:0` to `Detection:100` transitions. If the session starts during a disturbance, its history row shows the observed portion and is marked **Partial** after it ends. An interrupted event ends at the last valid reading. The table retains up to 120 recent events. Its RMS column reports the RMS from the same packet as the maximum peak.
-- Choose an experiment label and select **Start recording**. Select **Stop recording** and then **CSV** to download the capture. The CSV includes UTC receipt timestamps, elapsed milliseconds, source, experiment label, all four measurements and the original detection value. Demo exports contain `demo` in the filename and source column.
-- A recording holds up to 200,000 packets, around 6–7 hours at the nominal packet rate. Export the current capture before starting a new one or reloading the page. The application keeps captures in browser memory until they are exported.
+- Select **Sensor 1** or **Sensor 2** to view that sensor’s detailed readings, plots, and events. Choose a 10, 30, or 60 second window. **Pause graphs** freezes the plots while sampling and recording continue. **Clear graphs** clears the selected sensor’s chart history. **Autoscale amplitude** switches between a scale that fits the displayed data and the fixed 0–1023 ADC scale.
+- **Total events** counts observed 0-to-100 detection transitions for the selected sensor. If the session starts during a disturbance, its history row shows the observed portion and is marked **Partial** after it ends. An interrupted event ends at the last valid reading. The table retains up to 120 recent events per sensor. Its RMS column reports the RMS from the same packet as the maximum peak.
+- Choose an experiment label and select **Start recording**. Select **Stop recording** and then **CSV** to download the capture. Recording captures every channel in the stream. Each CSV row identifies its sensor and includes a UTC receipt timestamp, elapsed milliseconds, source, experiment label, all four measurements, and the original detection value. Demo exports contain `demo` in the filename and source column.
+- A recording holds up to 200,000 sensor readings, about 2 hours 47 minutes at 10 packets per second with two sensors. Export the current capture before starting a new one or reloading the page. The application keeps captures in browser memory.
 - Classification is shown as **Uncalibrated**. `src/lib/classification.ts` defines the interface for a future classifier. The sensor definition, parser, session, charts, and cards are reusable when adding inputs.
 
 ## Verify

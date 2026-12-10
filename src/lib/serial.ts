@@ -1,8 +1,8 @@
-import { PacketDecoder, type SensorReading } from './sensor';
+import { PacketDecoder, type SensorPacket } from './sensor';
 
 interface SerialCallbacks {
   onOpen: () => void;
-  onReading: (reading: SensorReading) => void;
+  onPacket: (packet: SensorPacket) => void;
   onClose: (message?: string) => void;
 }
 
@@ -79,7 +79,7 @@ export class ArduinoSerial {
             if (result.done) return;
             if (this.closing) break;
             consecutiveErrors = 0;
-            decoder.push(result.value, callbacks.onReading);
+            decoder.push(result.value, callbacks.onPacket);
           }
         } catch (error) {
           if (this.closing) break;

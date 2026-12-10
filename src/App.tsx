@@ -2,11 +2,11 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import {
   Activity, CircleHelp, Cpu, FlaskConical, History, MonitorDot, RadioTower, Timer, TriangleAlert, Usb, X,
 } from 'lucide-react';
-import { DisturbancePanel, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
+import { ChannelPicker, DisturbancePanel, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
 import { SignalChart } from './components/SignalChart';
-import { DEMO_INTERVAL, demoReading } from './lib/demo';
+import { DEMO_INTERVAL, demoPacket } from './lib/demo';
 import { duration } from './lib/format';
-import { whisker } from './lib/sensor';
+import { whisker, type SensorId } from './lib/sensor';
 import { ArduinoSerial, serialError } from './lib/serial';
 import { SensorSession, type SignalStatus } from './lib/session';
 
@@ -30,6 +30,7 @@ export default function App() {
   const [serial] = useState(() => new ArduinoSerial());
   const [, refresh] = useReducer((version: number) => version + 1, 0);
   const [chartKey, bumpChart] = useReducer((version: number) => version + 1, 0);
+  const [sensorId, setSensorId] = useState<SensorId>(1);
   const [section, setSection] = useState('monitor');
   const [help, setHelp] = useState(false);
   const demoTimer = useRef<number | null>(null);
@@ -49,11 +50,11 @@ export default function App() {
     const beginning = timestamp - 67_500;
     session.begin('demo', beginning);
     for (let time = beginning; time < timestamp; time += DEMO_INTERVAL) {
-      session.receive(demoReading(time, time - beginning));
+      session.receive(demoPacket(time, time - beginning));
     }
     demoTimer.current = window.setInterval(() => {
       const time = Date.now();
-      session.receive(demoReading(time, time - beginning));
+      session.receive(demoPacket(time, time - beginning));
     }, DEMO_INTERVAL);
     bumpChart();
     refresh();
@@ -86,7 +87,7 @@ export default function App() {
           bumpChart();
           refresh();
         },
-        onReading: reading => session.receive(reading),
+        onPacket: packet => session.receive(packet),
         onClose: message => {
           session.close(Date.now(), message);
           refresh();
@@ -109,7 +110,8 @@ export default function App() {
   const demo = status === 'demo';
   const available = demo || status === 'receiving';
   const serialOpen = status === 'receiving' || status === 'calibrating' || status === 'stale' || status === 'disconnecting';
-  const reading = available ? session.latest : null;
+  const channel = session.channels[sensorId];
+  const reading = session.liveReading(sensorId);
   const rate = session.rate(now);
   const sessionDuration = session.start === null ? '—' : duration((session.end ?? now) - session.start);
 
@@ -166,16 +168,17 @@ export default function App() {
             <span><Timer size={16} /><span>Session</span> <strong>{sessionDuration}</strong></span></div>
         </div>
 
+        <ChannelPicker session={session} selected={sensorId} onSelect={setSensorId} />
         <SensorMetrics reading={reading} />
         <div className="instrument-grid">
-          <SignalChart key={chartKey} session={session} empty={!session.history.length} ready={available || serialOpen}
-            onClear={() => { session.clearChart(); refresh(); }} onDemo={startDemo} />
+          <SignalChart key={chartKey + '-' + sensorId} channel={channel} empty={!channel.history.length} ready={available || serialOpen}
+            onClear={() => { channel.clearChart(); refresh(); }} onDemo={startDemo} />
           <div className="side-panels">
-            <DisturbancePanel session={session} reading={reading} />
+            <DisturbancePanel channel={channel} reading={reading} />
             <ExperimentPanel session={session} now={now} onChange={refresh} />
           </div>
         </div>
-        <EventHistory session={session} now={now} />
+        <EventHistory channel={channel} source={session.source} now={now} />
       </main>
     </div>
   </div>;

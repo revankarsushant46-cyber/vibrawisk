@@ -6,8 +6,27 @@ import {
 import { classifyDisturbance } from '../lib/classification';
 import { downloadExperiment, experimentPresets } from '../lib/experiment';
 import { clockTime, duration } from '../lib/format';
-import type { SensorSession } from '../lib/session';
-import type { SensorReading } from '../lib/sensor';
+import type { SensorChannel, SensorSession } from '../lib/session';
+import { sensors, type SensorId, type SensorReading, type Source } from '../lib/sensor';
+
+export function ChannelPicker({ session, selected, onSelect }: {
+  session: SensorSession; selected: SensorId; onSelect: (sensor: SensorId) => void;
+}) {
+  return <div className="channel-picker" role="group" aria-label="Display sensor">
+    {sensors.map(({ id, pin }) => {
+      const reading = session.liveReading(id);
+      return <button className="channel-button" key={id} type="button" aria-pressed={selected === id} onClick={() => onSelect(id)}>
+        <span className="channel-title"><Activity size={16} /><strong>Sensor {id}</strong><span className="channel-pin">{pin}</span></span>
+        <span className="channel-snapshot">
+          <span className={reading?.detected ? 'channel-state channel-detected' : 'channel-state'}>
+            {reading ? reading.detected ? 'Detected' : 'Idle' : 'No signal'}
+          </span>
+          {reading && <span className="channel-peak" title="Peak amplitude">{reading.peak.toFixed(2)} ADC</span>}
+        </span>
+      </button>;
+    })}
+  </div>;
+}
 
 function MetricCard({ label, value, unit, icon: Icon, color }: {
   label: string; value: number | null; unit: string; icon: LucideIcon; color: string;
@@ -27,9 +46,9 @@ export function SensorMetrics({ reading }: { reading: SensorReading | null }) {
   </div>;
 }
 
-export function DisturbancePanel({ session, reading }: { session: SensorSession; reading: SensorReading | null }) {
+export function DisturbancePanel({ channel, reading }: { channel: SensorChannel; reading: SensorReading | null }) {
   const state = reading ? reading.detected ? 'Detected' : 'Idle' : 'No signal';
-  const classification = classifyDisturbance(session.history);
+  const classification = classifyDisturbance(channel.history);
   return <section className="panel disturbance-panel" aria-labelledby="disturbance-heading">
     <div className="panel-heading compact-heading"><div className="heading-with-icon">
       <span className="heading-icon"><Radio size={19} /></span><h2 id="disturbance-heading">Disturbance</h2>
@@ -47,8 +66,8 @@ export function DisturbancePanel({ session, reading }: { session: SensorSession;
       <div className="meter-scale"><span>0%</span><span>50%</span><span>100%</span></div>
     </div>
     <div className="summary-grid">
-      <div className="summary-card"><span><ArrowUpRight size={14} /> Max peak</span><strong>{session.maximumPeak?.toFixed(2) ?? '—'}{session.maximumPeak !== null && <small> ADC</small>}</strong></div>
-      <div className="summary-card"><span><Zap size={14} /> Total events</span><strong>{session.eventTotal}</strong></div>
+      <div className="summary-card"><span><ArrowUpRight size={14} /> Max peak</span><strong>{channel.maximumPeak?.toFixed(2) ?? '—'}{channel.maximumPeak !== null && <small> ADC</small>}</strong></div>
+      <div className="summary-card"><span><Zap size={14} /> Total events</span><strong>{channel.eventTotal}</strong></div>
     </div>
     <div className="classification"><span><Fingerprint size={16} /> Classification</span><span className="tag">{classification.status === 'uncalibrated' ? 'Uncalibrated' : classification.label}</span></div>
   </section>;
@@ -76,7 +95,7 @@ export function ExperimentPanel({ session, now, onChange }: { session: SensorSes
       value={custom} disabled={recording} onChange={event => setCustom(event.target.value)} />}
     <div className="capture-stats">
       <span><small>Duration</small><strong>{duration(experiment ? (experiment.end ?? now) - experiment.start : 0)}</strong></span>
-      <span><small>Samples</small><strong>{count.toLocaleString()}</strong></span>
+      <span><small>Sensor readings</small><strong>{count.toLocaleString()}</strong></span>
     </div>
     <div className="capture-actions">
       <button className={`button record-button ${recording ? 'stop-button' : ''}`} type="button" disabled={!recording && !canStart} onClick={() => {
@@ -92,18 +111,18 @@ export function ExperimentPanel({ session, now, onChange }: { session: SensorSes
   </section>;
 }
 
-export function EventHistory({ session, now }: { session: SensorSession; now: number }) {
+export function EventHistory({ channel, source, now }: { channel: SensorChannel; source: Source; now: number }) {
   return <section id="events" className="panel event-panel" aria-labelledby="events-heading">
     <div className="panel-heading"><div className="heading-with-icon">
-      <span className="heading-icon"><History size={19} /></span><div><h2 id="events-heading">Event history</h2><p>Disturbances observed during this session</p></div>
-    </div><span className="tag">{session.source === 'demo' ? 'Demo data' : `${session.events.length} shown`}</span></div>
+      <span className="heading-icon"><History size={19} /></span><div><h2 id="events-heading">Event history</h2><p>Sensor {channel.id} disturbances during this session</p></div>
+    </div><span className="tag">{source === 'demo' ? 'Demo data' : `${channel.events.length} shown`}</span></div>
     <div className="event-table-wrap"><table>
       <thead><tr><th scope="col">Timestamp</th><th scope="col">Maximum peak</th><th scope="col">RMS at peak</th><th scope="col">Duration</th><th scope="col">Status</th></tr></thead>
-      <tbody>{session.events.length ? session.events.map(event => <tr key={event.id}>
+      <tbody>{channel.events.length ? channel.events.map(event => <tr key={event.id}>
         <td><time dateTime={new Date(event.start).toISOString()}>{clockTime(event.start)}</time></td>
         <td>{event.maximumPeak.toFixed(2)} <span>ADC</span></td>
         <td>{event.rmsAtPeak.toFixed(2)} <span>ADC</span></td>
-        <td>{(Math.max(0, (event.end ?? session.latest?.timestamp ?? now) - event.start) / 1000).toFixed(2)} s</td>
+        <td>{(Math.max(0, (event.end ?? channel.latest?.timestamp ?? now) - event.start) / 1000).toFixed(2)} s</td>
         <td><span className={`tag ${event.end === null ? 'event-active' : ''}`}>{event.end === null ? 'Active' : event.interrupted ? 'Interrupted' : event.partial ? 'Partial' : 'Complete'}</span></td>
       </tr>) : <tr><td className="empty-events" colSpan={5}>No disturbances captured yet.</td></tr>}</tbody>
     </table></div>

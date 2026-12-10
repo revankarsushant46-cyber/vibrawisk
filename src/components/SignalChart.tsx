@@ -3,7 +3,7 @@ import { Activity, Maximize, Pause, Play, RotateCcw } from 'lucide-react';
 import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
 import { clockTime } from '../lib/format';
-import type { SensorSession } from '../lib/session';
+import type { SensorChannel } from '../lib/session';
 import type { SensorReading } from '../lib/sensor';
 
 const colors = { peak: '#53e5e7', rms: '#a59af9', smooth: '#63a8ff', intensity: '#53e5e7', detection: '#ffb76e' };
@@ -112,8 +112,8 @@ function chartData(history: readonly SensorReading[], min: number, max: number) 
     timeline: [x, intensity, detection] as uPlot.AlignedData, largest };
 }
 
-export function SignalChart({ session, empty, ready, onClear, onDemo }: {
-  session: SensorSession;
+export function SignalChart({ channel, empty, ready, onClear, onDemo }: {
+  channel: SensorChannel;
   empty: boolean;
   ready: boolean;
   onClear: () => void;
@@ -147,7 +147,7 @@ export function SignalChart({ session, empty, ready, onClear, onDemo }: {
     let lastAutoscale: boolean | undefined;
     redraw.current = () => {
       const { frozen, seconds: windowSize, autoscale: fit } = controls.current;
-      const history = frozen?.readings ?? session.history;
+      const history = frozen?.readings ?? channel.history;
       const latest = history.at(-1);
       if (history === lastHistory && latest === lastReading && lastSeconds === windowSize && lastAutoscale === fit) return;
       lastHistory = history;
@@ -180,11 +180,11 @@ export function SignalChart({ session, empty, ready, onClear, onDemo }: {
       first.chart.destroy();
       second.chart.destroy();
     };
-  }, [session]);
+  }, [channel]);
 
   function togglePause() {
     controls.current.frozen = paused ? null : {
-      readings: [...session.history], end: session.history.at(-1)?.timestamp ?? Date.now(),
+      readings: [...channel.history], end: channel.history.at(-1)?.timestamp ?? Date.now(),
     };
     setPaused(!paused);
     redraw.current();
@@ -202,7 +202,7 @@ export function SignalChart({ session, empty, ready, onClear, onDemo }: {
     <div className="panel-heading signal-heading">
       <div className="heading-with-icon">
         <span className="heading-icon"><Activity size={20} /></span>
-        <div><h2 id="signal-heading">Signal monitor</h2><p>Windowed vibration measurements</p></div>
+        <div><h2 id="signal-heading">Signal monitor</h2><p>Sensor {channel.id} · Windowed vibration measurements</p></div>
       </div>
       <div className="chart-controls">
         <div className="segmented window-control" aria-label="Chart time window">

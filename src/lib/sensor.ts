@@ -8,23 +8,26 @@ export interface SensorReading {
 }
 
 export type Source = 'serial' | 'demo';
+export type SensorId = 1 | 2;
+export type SensorPacket = readonly [SensorReading, SensorReading?];
 
-export interface Sensor {
-  id: string;
-  name: string;
-  baudRate: number;
+export const whisker = { name: 'Arduino Uno', baudRate: 115200 };
+export const sensors = [
+  { id: 1, pin: 'A0' },
+  { id: 2, pin: 'A1' },
+] as const;
+
+const decimal = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+const metrics = ['Peak', 'RMS', 'SmoothRMS', 'Intensity', 'Detection'];
+
+function channelPattern(suffix: '' | '1' | '2') {
+  return metrics.map(metric => metric + suffix + ':([^\\s]+)').join('\\s+');
 }
 
-export const whisker: Sensor = { id: 'whisker-01', name: 'Arduino Uno', baudRate: 115200 };
+const singleFormat = new RegExp('^' + channelPattern('') + '$');
+const dualFormat = new RegExp('^' + channelPattern('1') + '\\s+' + channelPattern('2') + '$');
 
-const packetFormat = /^Peak:([^\s]+)\s+RMS:([^\s]+)\s+SmoothRMS:([^\s]+)\s+Intensity:([^\s]+)\s+Detection:([^\s]+)$/;
-const decimal = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
-
-export function parseReading(line: string, timestamp = Date.now()): SensorReading | null {
-  const match = packetFormat.exec(line.trim());
-  if (!match) return null;
-
-  const fields = match.slice(1);
+function parseFields(fields: string[], timestamp: number): SensorReading | null {
   if (!fields.every(field => decimal.test(field))) return null;
 
   const [peak, rms, smoothRMS, intensity, detection] = fields.map(Number);
@@ -34,6 +37,20 @@ export function parseReading(line: string, timestamp = Date.now()): SensorReadin
   return { timestamp, peak, rms, smoothRMS, intensity, detected: detection === 100 };
 }
 
+export function parsePacket(line: string, timestamp = Date.now()): SensorPacket | null {
+  const text = line.trim();
+  const dual = dualFormat.exec(text);
+  if (dual) {
+    const first = parseFields(dual.slice(1, 6), timestamp);
+    const second = parseFields(dual.slice(6), timestamp);
+    return first && second ? [first, second] : null;
+  }
+
+  const single = singleFormat.exec(text);
+  const first = single && parseFields(single.slice(1), timestamp);
+  return first ? [first] : null;
+}
+
 const MAX_LINE_LENGTH = 1024;
 
 export class PacketDecoder {
@@ -41,15 +58,15 @@ export class PacketDecoder {
   private remainder = '';
   private skippingLine = false;
 
-  push(chunk: Uint8Array, receive: (reading: SensorReading) => void) {
+  push(chunk: Uint8Array, receive: (packet: SensorPacket) => void) {
     const segments = this.decoder.decode(chunk, { stream: true }).split('\n');
     segments.forEach((segment, index) => {
       const complete = index < segments.length - 1;
       if (!this.skippingLine && this.remainder.length + segment.length <= MAX_LINE_LENGTH) {
         this.remainder += segment;
         if (complete) {
-          const reading = parseReading(this.remainder);
-          if (reading) receive(reading);
+          const packet = parsePacket(this.remainder);
+          if (packet) receive(packet);
         }
       } else {
         this.remainder = '';
