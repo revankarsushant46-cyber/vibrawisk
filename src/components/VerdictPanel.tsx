@@ -14,21 +14,23 @@ function sensorVerdict(session: SensorSession, id: SensorId) {
 }
 
 export function VerdictPanel({ session, now }: { session: SensorSession; now: number }) {
-  const primary = sensorVerdict(session, 1);
-  const channels = [primary, sensorVerdict(session, 2)];
-  const recent = primary.ended !== null && now - primary.ended < 3500;
-  const verdict = primary.live || recent ? primary.code : undefined;
-  const hasData = Boolean(primary.reading);
+  const channels = sensors.map(({ id }) => sensorVerdict(session, id));
+  const active = channels.filter(channel => channel.live && channel.code);
+  const recent = channels.filter(channel => channel.code && channel.ended !== null && now - channel.ended < 3500);
+  const verdict = active.length
+    ? active.sort((a, b) => (b.code ?? 0) - (a.code ?? 0) || Number(b.reported) - Number(a.reported))[0]
+    : recent.sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0))[0];
+  const hasData = channels.some(channel => channel.reading);
   const status = session.status;
-  const headline = verdict ? classLabels[verdict] : hasData ? 'Idle'
+  const headline = verdict?.code ? classLabels[verdict.code] : hasData ? 'Idle'
     : status === 'calibrating' ? 'Calibrating' : status === 'stale' ? 'Waiting for signal' : 'Connect Arduino';
-  const origin = session.source === 'demo' ? 'Simulation' : primary.reported ? 'Arduino classification' : 'Estimated from peak';
+  const origin = session.source === 'demo' ? 'Simulation' : verdict?.reported ? 'Arduino classification' : 'Estimated from peak';
 
-  return <section id="verdict" className="panel verdict-panel" data-code={verdict ?? 0} aria-labelledby="verdict-title">
+  return <section id="verdict" className="panel verdict-panel" data-code={verdict?.code ?? 0} aria-labelledby="verdict-title">
     <div className="verdict-main" role="status" aria-atomic="true">
-      <p className="verdict-kicker">{verdict ? primary.live ? 'Live verdict' : 'Last detected' : 'Sensor verdict'}</p>
+      <p className="verdict-kicker">{verdict ? verdict.live ? 'Live verdict' : 'Last detected' : 'Sensor verdict'}</p>
       <h2 id="verdict-title">{headline}</h2>
-      <p className="verdict-note">{verdict ? 'Sensor 1 · ' + origin : hasData ? 'Waiting for a disturbance'
+      <p className="verdict-note">{verdict ? <>{active.length > 1 && 'Both sensors active · '}Sensor {verdict.id} · {origin}</> : hasData ? 'Waiting for a disturbance'
         : status === 'calibrating' ? 'Keep both piezos still during startup.' : 'Connect the Uno to see live classification.'}</p>
     </div>
     <div className="verdict-channels">
