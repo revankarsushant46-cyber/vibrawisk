@@ -1,9 +1,11 @@
 import { MAX_RECORDED_READINGS, type Experiment } from './experiment';
 import type { ActiveClass } from './classification';
+import { DirectionEngine } from './direction';
+import { SpatialEngine } from './spatial';
 import { combineReadings, type SensorPacket, type SensorReading, type SensorView, type Source } from './sensor';
 
 const STALE_MS = 3000;
-const CALIBRATION_MS = 12_000;
+const CALIBRATION_MS = 20_000;
 const HISTORY_LIMIT = 2400;
 const EVENT_LIMIT = 120;
 const RATE_WINDOW_MS = 4000;
@@ -95,6 +97,8 @@ export class SensorChannel {
 export class SensorSession {
   readonly channels = { 1: new SensorChannel(1), 2: new SensorChannel(2) };
   readonly combined = new SensorChannel('combined');
+  readonly direction: DirectionEngine;
+  readonly spatial = new SpatialEngine();
   source: Source = 'serial';
   status: SignalStatus = 'disconnected';
   start: number | null = null;
@@ -104,6 +108,10 @@ export class SensorSession {
 
   private secondChannelPresent = false;
   private ticks: number[] = [];
+
+  constructor(sandbox = false) {
+    this.direction = new DirectionEngine(sandbox);
+  }
 
   reset(source: Source) {
     this.source = source;
@@ -116,6 +124,8 @@ export class SensorSession {
     this.channels[1].reset();
     this.channels[2].reset();
     this.combined.reset();
+    this.direction.reset();
+    this.spatial.reset();
   }
 
   begin(source: Source, now: number) {
@@ -131,7 +141,7 @@ export class SensorSession {
     return this.channels[id].latest;
   }
 
-  receive(packet: SensorPacket) {
+  receive(packet: SensorPacket, received = packet[0].timestamp) {
     const [first, second] = packet;
     if (this.source === 'serial') this.status = 'receiving';
     this.channels[1].receive(first);
@@ -139,6 +149,8 @@ export class SensorSession {
     else if (this.secondChannelPresent) this.channels[2].interruptEvent();
     this.secondChannelPresent = second !== undefined;
     this.combined.receive(combineReadings(packet));
+    this.direction.observe(packet, received, [this.channels[1].events[0]?.id, this.channels[2].events[0]?.id]);
+    if (this.source === 'serial') this.spatial.observe(packet, received);
 
     this.ticks.push(first.timestamp);
     this.pruneRate(first.timestamp);
@@ -154,6 +166,8 @@ export class SensorSession {
       this.channels[1].interruptEvent();
       this.channels[2].interruptEvent();
       this.combined.interruptEvent();
+      this.direction.clearSignal();
+      this.spatial.reset();
     }
   }
 
@@ -161,6 +175,8 @@ export class SensorSession {
     this.channels[1].interruptEvent();
     this.channels[2].interruptEvent();
     this.combined.interruptEvent();
+    this.direction.clearSignal();
+    this.spatial.reset();
     this.stopRecording(now);
     this.status = 'disconnected';
     if (this.start !== null && this.end === null) this.end = now;

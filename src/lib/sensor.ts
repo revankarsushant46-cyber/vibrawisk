@@ -2,6 +2,8 @@ import { parseClass, type ClassCode } from './classification';
 
 export interface SensorReading {
   timestamp: number;
+  deviceTime?: number;
+  rawRms?: number;
   peak: number;
   rms: number;
   smoothRMS: number;
@@ -71,6 +73,12 @@ export function parsePacket(line: string, timestamp = Date.now()): SensorPacket 
       if (!match || seen.has(match[1])) return null;
       const [, key, value] = match;
       seen.add(key);
+      if (key === 'Time' && /^\d+$/.test(value) && Number(value) <= 0xffff_ffff) {
+        first.deviceTime = Number(value);
+      }
+      if ((key === 'RawRMS1' || key === 'RawRMS2') && decimal.test(value) && Number.isFinite(Number(value))) {
+        (key === 'RawRMS1' ? first : second).rawRms = Number(value);
+      }
       if (key === 'Class1' || key === 'Class2' || key === 'LastClass1' || key === 'LastClass2') {
         const code = parseClass(value);
         if (code === undefined) continue;

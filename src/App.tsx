@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { CombinedStatus, DetectionStatus, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
 import { FirmwareEditor } from './components/FirmwareEditor';
+import { PerceptionLab } from './components/PerceptionLab';
 import { VerdictPanel } from './components/VerdictPanel';
 import { SignalChart, windows, type FrozenPlot, type WindowSize } from './components/SignalChart';
 import { DEMO_INTERVAL, demoPacket } from './lib/demo';
@@ -12,6 +13,7 @@ import { duration } from './lib/format';
 import { sensors, whisker, type SensorView } from './lib/sensor';
 import { ArduinoSerial, serialError } from './lib/serial';
 import { SensorSession, type SignalStatus } from './lib/session';
+import { spatialResetEvent, spatialStorageKey } from './lib/spatial';
 
 const statusLabels: Record<SignalStatus, string> = {
   disconnected: 'Disconnected', connecting: 'Connecting', calibrating: 'Calibrating',
@@ -43,6 +45,8 @@ export default function App() {
   const [autoscale, setAutoscale] = useState(true);
   const [frozen, setFrozen] = useState<Record<SensorView, FrozenPlot> | null>(null);
   const [help, setHelp] = useState(false);
+  const [labOpen, setLabOpen] = useState(() => window.location.hash === '#perception-lab');
+  const [labVisited, setLabVisited] = useState(labOpen);
   const demoTimer = useRef<number | null>(null);
 
   function stopDemo() {
@@ -84,6 +88,20 @@ export default function App() {
     };
   }, [serial, session]);
 
+  useEffect(() => {
+    function navigate() {
+      const open = window.location.hash === '#perception-lab';
+      setLabOpen(open);
+      if (open) setLabVisited(true);
+    }
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
+
+  useEffect(() => {
+    if (labOpen) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [labOpen]);
+
   async function connect() {
     if (session.status === 'demo') stopDemo();
     if (session.status !== 'disconnected') return;
@@ -97,7 +115,7 @@ export default function App() {
           setFrozen(null);
           refresh();
         },
-        onPacket: packet => session.receive(packet),
+        onPacket: packet => session.receive(packet, performance.now()),
         onClose: message => {
           session.close(Date.now(), message);
           refresh();
@@ -161,18 +179,19 @@ export default function App() {
   const sessionDuration = session.start === null ? '—' : duration((session.end ?? now) - session.start);
 
   return <div className="app-shell" data-theme={theme}>
-    <a className="skip-link" href="#monitor">Skip to dashboard</a>
+    <a className="skip-link" href={labOpen ? '#perception-lab' : '#monitor'}>Skip to content</a>
     <header className="masthead">
       <div className="masthead-inner">
         <a className="brand" href="#monitor" aria-label="VIBRAWISK dashboard">
           <span className="brand-symbol"><Activity size={23} /></span>
           <strong>VIBRAWISK</strong>
         </a>
-        <nav className="main-nav" aria-label="Dashboard">
+        <nav className="main-nav" aria-label="VIBRAWISK">
           <a href="#verdict">Verdict</a><a href="#signal-details">Signals &amp; recording</a>
+          <a href="#perception-lab" aria-current={labOpen ? 'page' : undefined}>Perception Lab</a>
         </nav>
         <div className="masthead-actions">
-          <button className="icon-button" type="button" aria-expanded={help} aria-controls="connection-help" aria-label="Connection help" title="Connection help" onClick={() => setHelp(!help)}><CircleHelp size={19} /></button>
+          <button className="icon-button" type="button" aria-expanded={help} aria-controls={labOpen ? 'lab-connection-help' : 'connection-help'} aria-label="Connection help" title="Connection help" onClick={() => setHelp(!help)}><CircleHelp size={19} /></button>
           <button className="button theme-button" type="button" onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
@@ -184,15 +203,19 @@ export default function App() {
         </div>
       </div>
     </header>
-      <main id="monitor" className="main-content">
+      <main id="monitor" className="main-content" hidden={labOpen}>
         <header className="page-intro">
           <div><h1>Vibration monitor</h1><p>Dual-piezo classification</p></div>
           <div className="page-actions">
+            <a href="#perception-lab" className="button lab-mobile-link">Perception Lab</a>
             <div className="segmented source-control" role="group" aria-label="Data source">
               <button type="button" aria-pressed={!demo} onClick={() => { if (demo) stopDemo(); }}><RadioTower size={16} /> Live USB</button>
               <button type="button" aria-pressed={demo} disabled={!demo && status !== 'disconnected'} onClick={startDemo}><FlaskConical size={16} /> Demo</button>
             </div>
-            <FirmwareEditor monitoring={serialOpen} beforeUpload={async () => {
+            <FirmwareEditor monitoring={serialOpen} afterUpload={() => {
+              try { localStorage.removeItem(spatialStorageKey); } catch { /* Storage may be disabled. */ }
+              window.dispatchEvent(new Event(spatialResetEvent));
+            }} beforeUpload={async () => {
               if (demo) stopDemo();
               if (serialOpen) await disconnect();
             }} />
@@ -264,5 +287,6 @@ export default function App() {
         </div>
         </details>
       </main>
+      {labVisited && <PerceptionLab session={session} visible={labOpen} connectionHelp={help} />}
   </div>;
 }

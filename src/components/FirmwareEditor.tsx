@@ -44,7 +44,9 @@ async function callHelper(path: string, token: string, body?: { source: string; 
   return { ok: response.ok, code: response.status, ...data };
 }
 
-export function FirmwareEditor({ beforeUpload, monitoring }: { beforeUpload: () => Promise<void>; monitoring: boolean }) {
+export function FirmwareEditor({ beforeUpload, afterUpload, monitoring }: {
+  beforeUpload: () => Promise<void>; afterUpload: () => void; monitoring: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState(savedSketch);
   const [token, setToken] = useState('');
@@ -91,6 +93,7 @@ export function FirmwareEditor({ beforeUpload, monitoring }: { beforeUpload: () 
       if (action === 'upload') await beforeUpload();
       const data = await callHelper(action === 'pair' ? '/api/ports' : '/api/' + action, token.trim(),
         action === 'pair' ? undefined : { source, ...(action === 'upload' ? { port } : {}) });
+      if (data.ok && action === 'upload') afterUpload();
       if (action === 'pair' || data.code === 401) {
         const found = data.ok ? data.ports ?? [] : null;
         setPorts(found);
