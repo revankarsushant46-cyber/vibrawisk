@@ -6,7 +6,7 @@ import { clockTime } from '../lib/format';
 import type { SensorChannel } from '../lib/session';
 import type { SensorReading } from '../lib/sensor';
 
-const axisFont = '12px IBM Plex Mono, monospace';
+const axisFont = '600 13px "Source Sans 3 Variable", sans-serif';
 export const windows = [10, 30, 60] as const;
 export type WindowSize = typeof windows[number];
 
@@ -138,8 +138,8 @@ export function SignalChart({ channel, clock, options, theme, waiting }: {
   useEffect(() => {
     const amplitude = amplitudeHost.current!;
     const timeline = timelineHost.current!;
-    const first = makePlot(amplitude, false, amplitudeTip.current!, channel.id === 'combined' ? 210 : 175);
-    const second = makePlot(timeline, true, timelineTip.current!, 78);
+    const first = makePlot(amplitude, false, amplitudeTip.current!, channel.id === 'combined' ? 186 : 157);
+    const second = makePlot(timeline, true, timelineTip.current!, 72);
     const observer = new ResizeObserver(() => {
       first.chart.setSize({ width: Math.max(120, amplitude.clientWidth), height: first.height });
       second.chart.setSize({ width: Math.max(120, timeline.clientWidth), height: second.height });
@@ -183,7 +183,15 @@ export function SignalChart({ channel, clock, options, theme, waiting }: {
     };
     redraw.current();
     const timer = window.setInterval(() => redraw.current?.(), 180);
+    void document.fonts?.ready.then(() => {
+      if (observerActive) {
+        first.chart.redraw();
+        second.chart.redraw();
+      }
+    });
+    let observerActive = true;
     return () => {
+      observerActive = false;
       window.clearInterval(timer);
       redraw.current = null;
       observer.disconnect();

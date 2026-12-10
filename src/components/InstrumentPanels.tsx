@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import {
-  ChevronDown, Circle, Download, Fingerprint, FlaskConical, History, Radio, Square, Zap,
+  ChevronDown, Circle, Download, FlaskConical, History, Square,
 } from 'lucide-react';
 import { classifyDisturbance } from '../lib/classification';
 import { downloadExperiment, experimentPresets } from '../lib/experiment';
 import { clockTime, duration } from '../lib/format';
 import type { SensorSession } from '../lib/session';
-import { sensors, type SensorReading, type SensorView } from '../lib/sensor';
+import type { SensorReading, SensorView } from '../lib/sensor';
 
 const metrics = [
   { key: 'peak', label: 'Peak', unit: 'ADC', tone: 'trace-peak' },
@@ -29,23 +29,14 @@ export function SensorMetrics({ reading, label }: { reading: SensorReading | nul
   </dl>;
 }
 
-export function DisturbancePanel({ session }: { session: SensorSession }) {
+export function CombinedStatus({ session }: { session: SensorSession }) {
   const reading = session.liveReading('combined');
-  const state = reading ? reading.detected ? 'Disturbance detected' : 'Idle' : 'No signal';
   const classification = classifyDisturbance(session.combined.history);
-  return <section className="panel disturbance-panel" aria-labelledby="disturbance-heading">
-    <div className="panel-heading compact-heading"><div className="heading-with-icon">
-      <span className="heading-icon"><Radio size={19} /></span><div><h2 id="disturbance-heading">Disturbance</h2><p>Either sensor can trigger an event</p></div>
-    </div></div>
-    <div className={`detection-state ${reading?.detected ? 'detected' : ''}`}>
-      <span className="detection-icon"><Zap size={23} /></span>
-      <div><strong role="status">{state}</strong><small>{session.combined.eventTotal} combined events</small></div>
-    </div>
-    <ul className="channel-states" aria-label="Detection by sensor">
-      {sensors.map(({ id, pin }) => <li key={id}><span>Sensor {id} <small>{pin}</small></span><DetectionStatus reading={session.liveReading(id)} /></li>)}
-    </ul>
-    <div className="classification"><span><Fingerprint size={16} /> Classification</span><span className="tag">{classification.status === 'uncalibrated' ? 'Uncalibrated' : classification.label}</span></div>
-  </section>;
+  return <div className="sensor-foot combined-foot">
+    <span className="combined-detection"><DetectionStatus reading={reading} /> Either sensor can trigger detection</span>
+    <span>Combined events <strong>{session.combined.eventTotal}</strong></span>
+    <span>Classifier <strong>{classification.status === 'uncalibrated' ? 'Uncalibrated' : classification.label}</strong></span>
+  </div>;
 }
 
 export function ExperimentPanel({ session, now, onChange }: { session: SensorSession; now: number; onChange: () => void }) {

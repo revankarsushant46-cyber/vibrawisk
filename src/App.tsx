@@ -3,7 +3,7 @@ import {
   Activity, CircleHelp, Cpu, FlaskConical, Layers2, Maximize, Moon, Pause, Play,
   RadioTower, RotateCcw, Sun, Timer, TriangleAlert, Usb, X,
 } from 'lucide-react';
-import { DetectionStatus, DisturbancePanel, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
+import { CombinedStatus, DetectionStatus, EventHistory, ExperimentPanel, SensorMetrics } from './components/InstrumentPanels';
 import { SignalChart, windows, type FrozenPlot, type WindowSize } from './components/SignalChart';
 import { DEMO_INTERVAL, demoPacket } from './lib/demo';
 import { duration } from './lib/format';
@@ -167,7 +167,7 @@ export default function App() {
           <strong>VIBRAWISK</strong>
         </a>
         <nav className="main-nav" aria-label="Dashboard">
-          <a href="#overview">Overview</a><a href="#sensors">Sensors</a><a href="#events">Events</a>
+          <a href="#overview">Overview</a><a href="#sensors">Sensors</a><a href="#recording">Recording</a>
         </nav>
         <div className="masthead-actions">
           <button className="icon-button" type="button" aria-expanded={help} aria-controls="connection-help" aria-label="Connection help" title="Connection help" onClick={() => setHelp(!help)}><CircleHelp size={19} /></button>
@@ -202,15 +202,15 @@ export default function App() {
 
         <div className="session-bar">
           <div className="session-source">{demo ? <FlaskConical size={17} /> : <Cpu size={17} />}
-            <strong>{demo ? 'Demo mode' : whisker.name}</strong><Status status={status} /></div>
+            {!demo && <strong>{whisker.name}</strong>}<Status status={status} /></div>
           <div className="session-stats"><span><Layers2 size={16} /><span>Sensors</span><strong>{reporting} / {sensors.length}</strong></span>
             <span><Activity size={16} /><span>Packet rate</span> <strong>{rate === null ? '—' : `${rate.toFixed(1)} Hz`}</strong></span>
             <span><Timer size={16} /><span>Session</span> <strong>{sessionDuration}</strong></span></div>
         </div>
 
-        <section id="overview" aria-labelledby="overview-heading">
-          <header className="section-heading chart-toolbar">
-            <h2 id="overview-heading">Overview</h2>
+        <section id="overview" className="panel combined-panel" aria-labelledby="combined-heading">
+          <header className="panel-heading combined-heading">
+            <div><h2 id="combined-heading">Combined signal</h2><p>Mean across reporting sensors</p></div>
             <div className="chart-controls" role="group" aria-label="All charts">
               {frozen && <span className="pause-notice" role="status">Charts paused · recording continues</span>}
               <div className="segmented window-control" role="group" aria-label="Chart time window">
@@ -223,22 +223,10 @@ export default function App() {
               <button className="icon-button" type="button" title="Autoscale all amplitude charts" aria-label="Autoscale all amplitude charts" aria-pressed={autoscale} onClick={() => setAutoscale(!autoscale)}><Maximize size={16} /></button>
             </div>
           </header>
-          <div className="instrument-grid">
-            <article className="panel combined-panel" aria-labelledby="combined-heading">
-              <header className="panel-heading">
-                <div className="heading-with-icon"><span className="heading-icon"><Layers2 size={20} /></span>
-                  <div><h3 id="combined-heading">Combined signal</h3><p>Mean across reporting sensors</p></div></div>
-                <DetectionStatus reading={combined} />
-              </header>
-              <SensorMetrics reading={combined} label="Combined" />
-              <SignalChart channel={session.combined} clock={session.combined} theme={theme}
-                options={plotOptions('combined')} waiting={serialOpen ? 'Waiting for a valid packet' : 'Connect a device or try Demo'} />
-            </article>
-            <div className="side-panels">
-              <DisturbancePanel session={session} />
-              <ExperimentPanel session={session} now={now} onChange={refresh} />
-            </div>
-          </div>
+          <SensorMetrics reading={combined} label="Combined" />
+          <SignalChart channel={session.combined} clock={session.combined} theme={theme}
+            options={plotOptions('combined')} waiting={serialOpen ? 'Waiting for a valid packet' : 'Connect a device or try Demo'} />
+          <CombinedStatus session={session} />
         </section>
         <section id="sensors" className="sensor-section" aria-labelledby="sensors-heading">
           <header className="section-heading"><h2 id="sensors-heading">Individual piezos</h2></header>
@@ -247,9 +235,8 @@ export default function App() {
               const reading = session.liveReading(id);
               const channel = session.channels[id];
               return <article className="panel sensor-panel" key={id} aria-labelledby={'sensor-heading-' + id}>
-                <header className="panel-heading"><div className="heading-with-icon">
-                  <span className="heading-icon"><Activity size={20} /></span>
-                  <div><h3 id={'sensor-heading-' + id}>Sensor {id}</h3><p>Analog pin {pin}</p></div>
+                <header className="panel-heading"><div className="sensor-title">
+                  <h3 id={'sensor-heading-' + id}>Sensor {id}</h3><span className="pin-label" title={'Analog pin ' + pin}>{pin}</span>
                 </div><DetectionStatus reading={reading} /></header>
                 <SensorMetrics reading={reading} label={'Sensor ' + id} />
                 <SignalChart channel={channel} clock={session.combined} theme={theme}
@@ -260,7 +247,10 @@ export default function App() {
             })}
           </div>
         </section>
-        <EventHistory session={session} now={now} />
+        <div className="utility-grid">
+          <ExperimentPanel session={session} now={now} onChange={refresh} />
+          <EventHistory session={session} now={now} />
+        </div>
       </main>
   </div>;
 }
