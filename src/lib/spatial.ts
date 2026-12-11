@@ -7,7 +7,7 @@ export type Dominance = 'strong-left' | 'left' | 'balanced' | 'right' | 'strong-
 export type SpatialState = Dominance | 'idle' | 'weak' | 'uncertain' | 'calibration' | 'waiting';
 
 export const regions = ['left', 'center', 'right'] as const;
-export const rightResponseWeight = 1.2;
+export const rightResponseWeight = 1.07;
 export const spatialStorageKey = 'vibrawisk-spatial-v1';
 export const spatialResetEvent = 'vibrawisk-spatial-reset';
 

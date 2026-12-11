@@ -15,7 +15,7 @@ const states: Record<SpatialState, string> = {
 };
 
 const examples = [
-  { label: 'Left', values: [24, 10] }, { label: 'Balanced', values: [15, 12.5] },
+  { label: 'Left', values: [24, 10] }, { label: 'Balanced', values: [10.7, 10] },
   { label: 'Right', values: [10, 24] }, { label: 'Weak', values: [18, 0.2] }, { label: 'Ambiguous', values: [4, 26] },
 ] as const;
 

@@ -24,13 +24,15 @@ describe('differential RMS sensing', () => {
     expect(noiseCorrect([5, 13], [3, 5])).toEqual([4, 12]);
     const reference = referenceFor(profile());
     expect(reference).toEqual([10, 20]);
-    expect(measureSpatial([12, 20], [0, 0], reference!, [1, 1])).toMatchObject({ index: 0, state: 'balanced', region: null });
+    const balanced = measureSpatial([10.7, 20], [0, 0], reference!, [1, 1]);
+    expect(balanced).toMatchObject({ state: 'balanced', region: null });
+    expect(balanced.index).toBeCloseTo(0, 10);
   });
 
   it('weights the right side for dominance after checking both signals are usable', () => {
-    const result = measureSpatial([16, 21], [0, 0], [10, 10], [1, 1]);
-    expect(result.corrected).toEqual([16, 21]);
-    expect(result.response[1]).toBeCloseTo(2.52);
+    const result = measureSpatial([16, 23], [0, 0], [10, 10], [1, 1]);
+    expect(result.corrected).toEqual([16, 23]);
+    expect(result.response[1]).toBeCloseTo(2.461);
     expect(result.state).toBe('right');
     expect(measureSpatial([10, 0.9], [0, 0], [10, 10], [1, 1]).state).toBe('weak');
   });
@@ -90,7 +92,7 @@ describe('differential RMS sensing', () => {
     const oldTrial = { index: 0, measuredAt: 1, rms: [10, 20] as const };
     saved.trials.center.push(oldTrial);
     const [recalculated] = spatialTrialResults(saved).center;
-    expect(recalculated.index).toBeCloseTo(0.091, 3);
+    expect(recalculated.index).toBeCloseTo(0.034, 3);
     expect(oldTrial.index).toBe(0);
   });
 
