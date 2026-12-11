@@ -7,6 +7,7 @@ export type Dominance = 'strong-left' | 'left' | 'balanced' | 'right' | 'strong-
 export type SpatialState = Dominance | 'idle' | 'weak' | 'uncertain' | 'calibration' | 'waiting';
 
 export const regions = ['left', 'center', 'right'] as const;
+export const leftResponseWeight = 1.02;
 export const rightResponseWeight = 1.07;
 export const spatialStorageKey = 'vibrawisk-spatial-v1';
 export const spatialResetEvent = 'vibrawisk-spatial-reset';
@@ -63,7 +64,7 @@ export function minimumSignal(noise: NoiseProfile): Pair {
 
 export function measureSpatial(rms: Pair, noise: Pair, reference: Pair, minimum: Pair): SpatialResult {
   const corrected = noiseCorrect(rms, noise);
-  const response: Pair = [corrected[0] / reference[0], (corrected[1] / reference[1]) * rightResponseWeight];
+  const response: Pair = [(corrected[0] / reference[0]) * leftResponseWeight, (corrected[1] / reference[1]) * rightResponseWeight];
   const usable = corrected.map((signal, i) => signal >= minimum[i]);
   const [left, right] = response;
   const index = usable.every(Boolean) ? (right - left) / (right + left + 0.000001) : null;

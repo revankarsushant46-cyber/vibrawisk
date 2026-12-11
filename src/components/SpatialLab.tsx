@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Crosshair, Download, Gauge, RotateCcw, Waves } f
 import { type SensorSession } from '../lib/session';
 import { sandboxPacket } from '../lib/labScenarios';
 import {
-  measureSpatial, minimumSignal, noiseCorrect, referenceFor, regions, rightResponseWeight, SpatialEngine, spatialResetEvent, spatialStorageKey, spatialTrialResults, validateRegions,
+  leftResponseWeight, measureSpatial, minimumSignal, noiseCorrect, referenceFor, regions, rightResponseWeight, SpatialEngine, spatialResetEvent, spatialStorageKey, spatialTrialResults, validateRegions,
   type Pair, type Region, type SpatialProfile, type SpatialResult, type SpatialState,
 } from '../lib/spatial';
 import './SpatialLab.css';
@@ -15,7 +15,7 @@ const states: Record<SpatialState, string> = {
 };
 
 const examples = [
-  { label: 'Left', values: [24, 10] }, { label: 'Balanced', values: [10.7, 10] },
+  { label: 'Left', values: [24, 10] }, { label: 'Balanced', values: [10.7, 10.2] },
   { label: 'Right', values: [10, 24] }, { label: 'Weak', values: [18, 0.2] }, { label: 'Ambiguous', values: [4, 26] },
 ] as const;
 
@@ -190,7 +190,7 @@ export function SpatialLab({ session, simulated, shown, temporal }: {
 
   function exportProfile() {
     const file = URL.createObjectURL(new Blob([JSON.stringify({
-      profile: profile && { ...profile, trials: trialResults }, rightResponseWeight, validation: assessment,
+      profile: profile && { ...profile, trials: trialResults }, leftResponseWeight, rightResponseWeight, validation: assessment,
     }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = file;
@@ -239,7 +239,7 @@ export function SpatialLab({ session, simulated, shown, temporal }: {
       {([0, 1] as const).map(i => <section className="panel spatial-reading" key={i}><h3>Sensor {i + 1} <span>· A{i}</span></h3>
         <dl><div><dt>Latest RMS</dt><dd>{formatted(rms?.[i])} <small>ADC</small></dd></div>
           <div><dt>Noise-corrected RMS</dt><dd>{formatted(corrected?.[i])} <small>ADC</small></dd></div>
-          <div><dt>{i === 1 ? 'Weighted response · ' + rightResponseWeight + '×' : 'Normalized response'}</dt><dd>{normalized ? formatted(reading.response[i]) : '—'}</dd></div></dl>
+          <div><dt>Weighted response · {i === 0 ? leftResponseWeight : rightResponseWeight}×</dt><dd>{normalized ? formatted(reading.response[i]) : '—'}</dd></div></dl>
       </section>)}
     </div>
 
