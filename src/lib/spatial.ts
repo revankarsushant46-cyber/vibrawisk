@@ -7,11 +7,12 @@ export type Dominance = 'strong-left' | 'left' | 'balanced' | 'right' | 'strong-
 export type SpatialState = Dominance | 'idle' | 'weak' | 'uncertain' | 'calibration' | 'waiting';
 
 export const regions = ['left', 'center', 'right'] as const;
+export const rightResponseWeight = 1.2;
 export const spatialStorageKey = 'vibrawisk-spatial-v1';
 export const spatialResetEvent = 'vibrawisk-spatial-reset';
 
 export interface NoiseProfile { rms: Pair; variability: Pair }
-export interface SpatialTrial { measuredAt: number; rms: Pair; index: number }
+export interface SpatialTrial { measuredAt: number; rms: Pair }
 export interface SpatialProfile {
   format: RmsFormat;
   noise: NoiseProfile;
@@ -62,7 +63,7 @@ export function minimumSignal(noise: NoiseProfile): Pair {
 
 export function measureSpatial(rms: Pair, noise: Pair, reference: Pair, minimum: Pair): SpatialResult {
   const corrected = noiseCorrect(rms, noise);
-  const response: Pair = [corrected[0] / reference[0], corrected[1] / reference[1]];
+  const response: Pair = [corrected[0] / reference[0], (corrected[1] / reference[1]) * rightResponseWeight];
   const usable = corrected.map((signal, i) => signal >= minimum[i]);
   const [left, right] = response;
   const index = usable.every(Boolean) ? (right - left) / (right + left + 0.000001) : null;
@@ -77,10 +78,26 @@ function within(index: number, ranges: Ranges): Region | null {
   return regions.find(region => index >= ranges[region][0] && index <= ranges[region][1]) ?? null;
 }
 
-export function validateRegions(trials: SpatialProfile['trials']) {
+export function spatialTrialResults(profile: SpatialProfile) {
+  const reference = referenceFor(profile);
+  const { noise } = profile;
+  const minimum = minimumSignal(noise);
+  const recalculate = (trial: SpatialTrial) => ({
+    ...trial,
+    index: reference ? measureSpatial(trial.rms, noise.rms, reference, minimum).index : null,
+  });
+  return {
+    left: profile.trials.left.map(recalculate),
+    center: profile.trials.center.map(recalculate),
+    right: profile.trials.right.map(recalculate),
+  };
+}
+
+export function validateRegions(trials: ReturnType<typeof spatialTrialResults>) {
   if (regions.some(region => trials[region].length < 10)) return { status: 'collecting' as const, ranges: null, matched: 0, total: 0 };
   const range = (region: Region): Pair => {
-    const train = trials[region].slice(0, 6).map(trial => trial.index);
+    const train = trials[region].slice(0, 6).flatMap(trial => trial.index === null ? [] : [trial.index]);
+    if (train.length < 6) return [Infinity, -Infinity];
     return [Math.min(...train) - 0.025, Math.max(...train) + 0.025];
   };
   const ranges = { left: range('left'), center: range('center'), right: range('right') };
@@ -91,7 +108,7 @@ export function validateRegions(trials: SpatialProfile['trials']) {
   for (const region of regions) {
     let matches = 0;
     for (const trial of trials[region].slice(6, 10)) {
-      const predicted = within(trial.index, ranges);
+      const predicted = trial.index === null ? null : within(trial.index, ranges);
       if (predicted === region) matches++;
       else if (predicted) wrong++;
       total++;
@@ -99,7 +116,8 @@ export function validateRegions(trials: SpatialProfile['trials']) {
     matched += matches;
     weakest = Math.min(weakest, matches);
   }
-  const separate = ranges.left[1] < ranges.center[0] && ranges.center[1] < ranges.right[0];
+  const separate = regions.every(region => ranges[region][0] <= ranges[region][1])
+    && ranges.left[1] < ranges.center[0] && ranges.center[1] < ranges.right[0];
   return separate && wrong === 0 && weakest >= 3
     ? { status: 'validated' as const, ranges, matched, total }
     : { status: 'overlap' as const, ranges: null, matched, total };
@@ -165,7 +183,7 @@ export class SpatialEngine {
     });
     if (intervals.at(-1)!.some(sample => sample.contact)) return unavailable('uncertain');
     const minimum = minimumSignal(profile.noise);
-    const assessment = validateRegions(profile.trials);
+    const assessment = validateRegions(spatialTrialResults(profile));
     const results = intervals.map(interval => {
       if (interval.length < 4 || interval.at(-1)!.at - interval[0].at < 250 || interval.some(sample => sample.contact)) return null;
       const result = measureSpatial(stats(interval).rms, profile.noise.rms, reference, minimum);

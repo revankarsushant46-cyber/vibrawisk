@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Crosshair, Download, Gauge, RotateCcw, Waves } from 'lucide-react';
 import { type SensorSession } from '../lib/session';
 import { sandboxPacket } from '../lib/labScenarios';
 import {
-  measureSpatial, minimumSignal, noiseCorrect, referenceFor, regions, SpatialEngine, spatialResetEvent, spatialStorageKey, validateRegions,
+  measureSpatial, minimumSignal, noiseCorrect, referenceFor, regions, rightResponseWeight, SpatialEngine, spatialResetEvent, spatialStorageKey, spatialTrialResults, validateRegions,
   type Pair, type Region, type SpatialProfile, type SpatialResult, type SpatialState,
 } from '../lib/spatial';
 import './SpatialLab.css';
@@ -15,7 +15,7 @@ const states: Record<SpatialState, string> = {
 };
 
 const examples = [
-  { label: 'Left', values: [24, 10] }, { label: 'Balanced', values: [16, 16] },
+  { label: 'Left', values: [24, 10] }, { label: 'Balanced', values: [15, 12.5] },
   { label: 'Right', values: [10, 24] }, { label: 'Weak', values: [18, 0.2] }, { label: 'Ambiguous', values: [4, 26] },
 ] as const;
 
@@ -77,7 +77,8 @@ export function SpatialLab({ session, simulated, shown, temporal }: {
   const connected = hardware && !!latest && now - latest.at <= 300;
   const confirmedProfile = profile && confirmed !== null && confirmed === session.start && engine.format === profile.format ? profile : null;
   const activeTrial = trial && trial.generation === engine.generation && connected ? trial.at : null;
-  const assessment = profile ? validateRegions(profile.trials) : null;
+  const trialResults = useMemo(() => profile ? spatialTrialResults(profile) : null, [profile]);
+  const assessment = trialResults ? validateRegions(trialResults) : null;
   const noise = confirmedProfile?.noise;
   const calibrationReference = confirmedProfile && referenceFor(confirmedProfile);
   const rms = simulated ? inputs : connected ? latest?.rms : undefined;
@@ -158,7 +159,7 @@ export function SpatialLab({ session, simulated, shown, temporal }: {
       const result = measureSpatial(sample.rms, next.noise.rms, references, minimum);
       if (result.index === null) { setMessage('Trial rejected because both whiskers need a usable response.'); return; }
       const zone = capture.target;
-      next.trials = { ...next.trials, [zone]: [...next.trials[zone], { rms: sample.rms, index: result.index, measuredAt: Date.now() }] };
+      next.trials = { ...next.trials, [zone]: [...next.trials[zone], { rms: sample.rms, measuredAt: Date.now() }] };
       setMessage('Labelled trial saved.');
     }
     setProfile(next);
@@ -188,7 +189,9 @@ export function SpatialLab({ session, simulated, shown, temporal }: {
   function selectExample(index: number) { setInputs(examples[index].values); setReference([10, 10]); setAmbiguous(index === 4); }
 
   function exportProfile() {
-    const file = URL.createObjectURL(new Blob([JSON.stringify({ profile, validation: assessment }, null, 2)], { type: 'application/json' }));
+    const file = URL.createObjectURL(new Blob([JSON.stringify({
+      profile: profile && { ...profile, trials: trialResults }, rightResponseWeight, validation: assessment,
+    }, null, 2)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = file;
     link.download = 'vibrawisk-spatial-calibration.json';
@@ -236,7 +239,7 @@ export function SpatialLab({ session, simulated, shown, temporal }: {
       {([0, 1] as const).map(i => <section className="panel spatial-reading" key={i}><h3>Sensor {i + 1} <span>· A{i}</span></h3>
         <dl><div><dt>Latest RMS</dt><dd>{formatted(rms?.[i])} <small>ADC</small></dd></div>
           <div><dt>Noise-corrected RMS</dt><dd>{formatted(corrected?.[i])} <small>ADC</small></dd></div>
-          <div><dt>Normalized response</dt><dd>{normalized ? formatted(reading.response[i]) : '—'}</dd></div></dl>
+          <div><dt>{i === 1 ? 'Weighted response · ' + rightResponseWeight + '×' : 'Normalized response'}</dt><dd>{normalized ? formatted(reading.response[i]) : '—'}</dd></div></dl>
       </section>)}
     </div>
 

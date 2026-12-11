@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sandboxPacket } from './labScenarios';
 import { parsePacket } from './sensor';
 import { SensorSession } from './session';
-import { measureSpatial, noiseCorrect, referenceFor, SpatialEngine, validateRegions, type Pair, type SpatialProfile } from './spatial';
+import { measureSpatial, noiseCorrect, referenceFor, SpatialEngine, spatialTrialResults, validateRegions, type Pair, type SpatialProfile } from './spatial';
 
 function profile(): SpatialProfile {
   return {
@@ -24,7 +24,15 @@ describe('differential RMS sensing', () => {
     expect(noiseCorrect([5, 13], [3, 5])).toEqual([4, 12]);
     const reference = referenceFor(profile());
     expect(reference).toEqual([10, 20]);
-    expect(measureSpatial([10, 20], [0, 0], reference!, [1, 1])).toMatchObject({ index: 0, state: 'balanced', region: null });
+    expect(measureSpatial([12, 20], [0, 0], reference!, [1, 1])).toMatchObject({ index: 0, state: 'balanced', region: null });
+  });
+
+  it('weights the right side for dominance after checking both signals are usable', () => {
+    const result = measureSpatial([16, 21], [0, 0], [10, 10], [1, 1]);
+    expect(result.corrected).toEqual([16, 21]);
+    expect(result.response[1]).toBeCloseTo(2.52);
+    expect(result.state).toBe('right');
+    expect(measureSpatial([10, 0.9], [0, 0], [10, 10], [1, 1]).state).toBe('weak');
   });
 
   it('computes opposing DSI signs and withholds estimates for idle and single signals', () => {
@@ -75,6 +83,15 @@ describe('differential RMS sensing', () => {
     expect(validateRegions({ ...data, center: trials(-0.55) }).status).toBe('overlap');
     const wrong = { ...data, center: data.center.map((trial, i) => i === 9 ? { ...trial, index: 0.55 } : trial) };
     expect(validateRegions(wrong).status).toBe('overlap');
+  });
+
+  it('recalculates old trial indexes from stored RMS with the current weight', () => {
+    const saved = profile();
+    const oldTrial = { index: 0, measuredAt: 1, rms: [10, 20] as const };
+    saved.trials.center.push(oldTrial);
+    const [recalculated] = spatialTrialResults(saved).center;
+    expect(recalculated.index).toBeCloseTo(0.091, 3);
+    expect(oldTrial.index).toBe(0);
   });
 
   it('drops spatial data on disconnect while keeping the serial session API intact', () => {
